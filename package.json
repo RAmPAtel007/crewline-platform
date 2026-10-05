@@ -1,0 +1,12 @@
+{
+  "name": "crewline",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Autonomous Multi-Agent Software Engineering Platform",
+  "scripts": {
+    "dev": "convex dev"
+  },
+  "dependencies": {
+    "convex": "^1.19.0"
+  }
+}

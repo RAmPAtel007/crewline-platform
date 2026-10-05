@@ -1,0 +1,120 @@
+import os
+import logging
+from typing import Optional, Any, Dict, List
+from convex import ConvexClient
+
+logger = logging.getLogger("crewline.convex")
+
+
+class ConvexService:
+    def __init__(self, convex_url: Optional[str] = None):
+        self.url = convex_url or os.getenv("CONVEX_URL", "")
+        self.client = ConvexClient(self.url) if self.url else None
+
+    def is_configured(self) -> bool:
+        return bool(self.client and self.url)
+
+    def create_run(
+        self,
+        task_description: str,
+        repo_url: str,
+        target_type: str = "software",
+        max_attempts: int = 3,
+        model_name: str = "gemini-2.0-flash",
+    ) -> Optional[str]:
+        if not self.is_configured():
+            logger.warning("ConvexClient is not configured. Running in local in-memory mode.")
+            return None
+        try:
+            run_id = self.client.mutation(
+                "runs:createRun",
+                {
+                    "taskDescription": task_description,
+                    "repoUrl": repo_url,
+                    "targetType": target_type,
+                    "maxAttempts": max_attempts,
+                    "modelName": model_name,
+                },
+            )
+            return run_id
+        except Exception as e:
+            logger.error(f"Convex create_run failed: {e}")
+            return None
+
+    def update_run_status(
+        self,
+        run_id: str,
+        status: str,
+        attempts: Optional[int] = None,
+        applied_patch: Optional[str] = None,
+        test_output: Optional[str] = None,
+        error_message: Optional[str] = None,
+        total_cost: Optional[float] = None,
+        total_tokens: Optional[int] = None,
+        completed_at: Optional[str] = None,
+    ) -> bool:
+        if not self.is_configured() or not run_id:
+            return False
+        try:
+            payload: Dict[str, Any] = {"runId": run_id, "status": status}
+            if attempts is not None:
+                payload["attempts"] = attempts
+            if applied_patch is not None:
+                payload["appliedPatch"] = applied_patch
+            if test_output is not None:
+                payload["testOutput"] = test_output
+            if error_message is not None:
+                payload["errorMessage"] = error_message
+            if total_cost is not None:
+                payload["totalCost"] = total_cost
+            if total_tokens is not None:
+                payload["totalTokens"] = total_tokens
+            if completed_at is not None:
+                payload["completedAt"] = completed_at
+
+            self.client.mutation("runs:updateRunStatus", payload)
+            return True
+        except Exception as e:
+            logger.error(f"Convex update_run_status failed: {e}")
+            return False
+
+    def add_step(
+        self,
+        run_id: str,
+        step_number: int,
+        node_name: str,
+        status: str,
+        details: Dict[str, Any],
+        timestamp: str,
+    ) -> bool:
+        if not self.is_configured() or not run_id:
+            return False
+        try:
+            self.client.mutation(
+                "steps:addStep",
+                {
+                    "runId": run_id,
+                    "stepNumber": step_number,
+                    "nodeName": node_name,
+                    "status": status,
+                    "details": details,
+                    "timestamp": timestamp,
+                },
+            )
+            return True
+        except Exception as e:
+            logger.error(f"Convex add_step failed: {e}")
+            return False
+
+    def list_runs(self) -> List[Dict[str, Any]]:
+        if not self.is_configured():
+            return []
+        try:
+            return self.client.query("runs:listRuns") or []
+        except Exception as e:
+            logger.error(f"Convex list_runs failed: {e}")
+            return []
+
+
+# Global singleton instance
+convex_service = ConvexService()

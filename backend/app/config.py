@@ -1,0 +1,45 @@
+from typing import Optional
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    # Google Gemini API
+    GEMINI_API_KEY: Optional[str] = None
+    DEFAULT_MODEL: str = "gemini-2.0-flash"
+    PLANNER_MODEL: str = "gemini-2.0-pro"
+    CODER_MODEL: str = "gemini-2.0-pro"
+    REVIEWER_MODEL: str = "gemini-2.0-flash"
+
+    # Mock mode for testing without API keys
+    MOCK_LLM: bool = False
+
+    # Server Settings
+    APP_NAME: str = "Crewline"
+    HOST: str = "127.0.0.1"
+    PORT: int = 8000
+    DEBUG: bool = True
+
+    # Database (Convex Cloud)
+    CONVEX_URL: Optional[str] = None
+    CONVEX_DEPLOY_KEY: Optional[str] = None
+
+    # Message Queue (Redis)
+    REDIS_URL: str = "redis://localhost:6379/0"
+
+    # Langfuse Observability
+    LANGFUSE_PUBLIC_KEY: Optional[str] = None
+    LANGFUSE_SECRET_KEY: Optional[str] = None
+    LANGFUSE_HOST: str = "https://cloud.langfuse.com"
+
+    # Hardware (ESP32)
+    ESP32_PORT: str = "COM3"
+    ESP32_BAUD: int = 115200
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore"
+    )
+
+
+settings = Settings()
