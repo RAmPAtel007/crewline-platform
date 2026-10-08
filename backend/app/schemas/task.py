@@ -1,0 +1,36 @@
+from typing import Optional, Any, Dict, List
+from datetime import datetime, timezone
+from pydantic import BaseModel, Field
+
+
+class StepRecord(BaseModel):
+    step_number: int
+    node: str
+    status: str  # 'running', 'completed', 'failed'
+    details: Dict[str, Any] = Field(default_factory=dict)
+    timestamp: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+
+class TaskRequest(BaseModel):
+    repo_path_or_url: str = Field(..., description="Local directory path or git URL to the target repository")
+    task_description: str = Field(..., description="Description of the bug to fix or feature to implement")
+    target_type: str = Field(default="software", description="'software' for Docker/pytest or 'esp32' for embedded firmware")
+    max_attempts: int = Field(default=3, ge=1, le=10, description="Max retry attempts for the coder-tester loop")
+    model_name: Optional[str] = Field(default=None, description="Gemini model identifier (e.g. gemini-2.0-flash)")
+
+
+class TaskResponse(BaseModel):
+    task_id: str
+    convex_run_id: Optional[str] = None
+    status: str  # 'PENDING', 'RUNNING', 'SUCCESS', 'FAILED', 'ROLLED_BACK', 'WAITING_APPROVAL'
+    repo_path: str
+    task_description: str
+    target_type: str = "software"
+    attempts: int
+    max_attempts: int
+    applied_patch: Optional[str] = None
+    test_output: Optional[str] = None
+    steps: List[StepRecord] = Field(default_factory=list)
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    completed_at: Optional[str] = None
+    error_message: Optional[str] = None
