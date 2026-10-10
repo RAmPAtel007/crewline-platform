@@ -1,0 +1,167 @@
+import sys
+import uuid
+import logging
+from datetime import datetime, timezone
+from typing import Dict, Optional
+from rich.console import Console
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8")
+
+from app.orchestrator.state import CrewlineState
+from app.orchestrator.graph import build_crewline_graph
+from app.schemas.task import TaskRequest, TaskResponse, StepRecord
+from app.tools.git_tools import ensure_git_repo, get_git_diff
+from app.db.convex_client import convex_service
+from app.config import settings
+
+logger = logging.getLogger("crewline.runner")
+console = Console(force_terminal=True)
+
+# In-memory registry of active/recent runs
+TASKS_DB: Dict[str, TaskResponse] = {}
+
+
+def execute_task_sync(request: TaskRequest, task_id: Optional[str] = None) -> TaskResponse:
+    """Executes a software engineering task through the LangGraph engine and syncs with Convex."""
+    task_id = task_id or f"task-{uuid.uuid4().hex[:8]}"
+    start_time = datetime.now(timezone.utc).isoformat()
+
+    console.rule(f"[bold cyan]🚀 Starting Crewline Task: {task_id}[/bold cyan]")
+    console.print(f"[bold]Target Repository:[/bold] {request.repo_path_or_url}")
+    console.print(f"[bold]Task Prompt:[/bold] {request.task_description}")
+    console.print(f"[bold]Target Type:[/bold] {request.target_type}")
+    console.print(f"[bold]Max Attempts:[/bold] {request.max_attempts}")
+
+    # 1. Initialize Run in Convex Database
+    convex_run_id = convex_service.create_run(
+        task_description=request.task_description,
+        repo_url=request.repo_path_or_url,
+        target_type=request.target_type,
+        max_attempts=request.max_attempts,
+        model_name=request.model_name or settings.CODER_MODEL,
+    )
+
+    if convex_run_id:
+        console.print(f"[bold green]✔ Synced with Convex Cloud Run ID:[/bold green] {convex_run_id}")
+
+    # 2. Initialize Git baseline
+    try:
+        initial_commit = ensure_git_repo(request.repo_path_or_url)
+    except Exception as e:
+        err_msg = f"Failed to initialize target git workspace: {str(e)}"
+        logger.error(err_msg)
+        completed_time = datetime.now(timezone.utc).isoformat()
+        response = TaskResponse(
+            task_id=task_id,
+            convex_run_id=convex_run_id,
+            status="FAILED",
+            repo_path=request.repo_path_or_url,
+            task_description=request.task_description,
+            target_type=request.target_type,
+            attempts=0,
+            max_attempts=request.max_attempts,
+            error_message=err_msg,
+            created_at=start_time,
+            completed_at=completed_time,
+        )
+        TASKS_DB[task_id] = response
+        if convex_run_id:
+            convex_service.update_run_status(
+                run_id=convex_run_id,
+                status="FAILED",
+                error_message=err_msg,
+                completed_at=completed_time,
+            )
+        return response
+
+    # 3. Update Convex status to RUNNING
+    if convex_run_id:
+        convex_service.update_run_status(run_id=convex_run_id, status="RUNNING")
+
+    # 4. Prepare initial state
+    initial_state: CrewlineState = {
+        "task_id": task_id,
+        "convex_run_id": convex_run_id,
+        "repo_path": request.repo_path_or_url,
+        "task_description": request.task_description,
+        "target_type": request.target_type,
+        "model_name": request.model_name or settings.CODER_MODEL,
+        "initial_commit": initial_commit,
+        "file_context": {},
+        "attempts": 0,
+        "max_attempts": request.max_attempts,
+        "status": "RUNNING",
+        "current_diff": "",
+        "patch_error": None,
+        "test_passed": False,
+        "test_output": "",
+        "history": [],
+        "steps": [],
+        "error_message": None,
+    }
+
+    # 5. Build & Invoke LangGraph Engine
+    engine = build_crewline_graph()
+    final_state = engine.invoke(initial_state)
+
+    # 6. Format Result & Status
+    completed_time = datetime.now(timezone.utc).isoformat()
+    final_status = "SUCCESS" if final_state.get("test_passed") else (
+        "ROLLED_BACK" if final_state.get("status") == "ROLLED_BACK" else "FAILED"
+    )
+
+    applied_patch = get_git_diff(request.repo_path_or_url) if final_status == "SUCCESS" else final_state.get("current_diff")
+
+    step_records = [
+        StepRecord(
+            step_number=s.get("step_number", i + 1),
+            node=s.get("node", "unknown"),
+            status=s.get("status", "completed"),
+            details=s.get("details", {}),
+            timestamp=s.get("timestamp", completed_time),
+        )
+        for i, s in enumerate(final_state.get("steps", []))
+    ]
+
+    response = TaskResponse(
+        task_id=task_id,
+        convex_run_id=convex_run_id,
+        status=final_status,
+        repo_path=request.repo_path_or_url,
+        task_description=request.task_description,
+        target_type=request.target_type,
+        attempts=final_state.get("attempts", 0),
+        max_attempts=request.max_attempts,
+        applied_patch=applied_patch,
+        test_output=final_state.get("test_output"),
+        steps=step_records,
+        created_at=start_time,
+        completed_at=completed_time,
+        error_message=final_state.get("error_message"),
+    )
+
+    TASKS_DB[task_id] = response
+
+    # 7. Sync Final Outcome to Convex
+    if convex_run_id:
+        convex_service.update_run_status(
+            run_id=convex_run_id,
+            status=final_status,
+            attempts=final_state.get("attempts", 0),
+            applied_patch=applied_patch,
+            test_output=final_state.get("test_output"),
+            error_message=final_state.get("error_message"),
+            completed_at=completed_time,
+        )
+
+    # 8. Terminal Output
+    console.print()
+    if final_status == "SUCCESS":
+        console.print(f"[bold green]✔ TASK COMPLETED SUCCESSFULLY in {final_state.get('attempts')} attempt(s)![/bold green]")
+    else:
+        console.print(f"[bold red]✖ TASK {final_status}: {final_state.get('error_message')}[/bold red]")
+
+    return response

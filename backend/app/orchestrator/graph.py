@@ -1,0 +1,103 @@
+import logging
+from datetime import datetime, timezone
+from langgraph.graph import StateGraph, END
+
+from app.orchestrator.state import CrewlineState
+from app.agents.coder import coder_node
+from app.agents.tester import tester_node
+from app.tools.git_tools import rollback_repo
+from app.db.convex_client import convex_service
+
+logger = logging.getLogger("crewline.graph")
+
+
+def rollback_node(state: CrewlineState) -> CrewlineState:
+    """Rollback node that discards changes and resets repository if max attempts are reached."""
+    repo_path = state["repo_path"]
+    commit_sha = state.get("initial_commit")
+    steps = state.get("steps", [])
+    convex_run_id = state.get("convex_run_id")
+
+    logger.warning(f"Max attempts exceeded ({state.get('attempts')}). Executing rollback for task {state['task_id']}")
+
+    success, msg = rollback_repo(repo_path, commit_sha)
+    state["status"] = "ROLLED_BACK"
+    state["error_message"] = f"Failed to solve task within {state.get('max_attempts')} attempts. Changes were rolled back."
+
+    step_number = len(steps) + 1
+    timestamp = datetime.now(timezone.utc).isoformat()
+    step_record = {
+        "step_number": step_number,
+        "node": "rollback",
+        "status": "completed" if success else "failed",
+        "details": {
+            "rollback_success": success,
+            "message": msg
+        },
+        "timestamp": timestamp
+    }
+    steps.append(step_record)
+
+    # Sync rollback step with Convex
+    if convex_run_id:
+        convex_service.add_step(
+            run_id=convex_run_id,
+            step_number=step_number,
+            node_name="rollback",
+            status=step_record["status"],
+            details=step_record["details"],
+            timestamp=timestamp
+        )
+
+    state["steps"] = steps
+    return state
+
+
+def route_tester_outcome(state: CrewlineState) -> str:
+    """Deterministic routing edge evaluating test outcome and attempt limits."""
+    test_passed = state.get("test_passed", False)
+    attempts = state.get("attempts", 0)
+    max_attempts = state.get("max_attempts", 3)
+
+    if test_passed:
+        state["status"] = "SUCCESS"
+        logger.info(f"Task {state['task_id']} passed tests successfully!")
+        return "end_success"
+
+    if attempts < max_attempts:
+        logger.info(f"Task {state['task_id']} test failed. Retrying (Attempt {attempts + 1}/{max_attempts})...")
+        return "retry_coder"
+
+    logger.warning(f"Task {state['task_id']} failed after {attempts} attempts. Transitioning to rollback.")
+    return "trigger_rollback"
+
+
+def build_crewline_graph() -> StateGraph:
+    """Constructs and compiles the Crewline LangGraph state machine."""
+    workflow = StateGraph(CrewlineState)
+
+    # Register Nodes
+    workflow.add_node("coder", coder_node)
+    workflow.add_node("tester", tester_node)
+    workflow.add_node("rollback", rollback_node)
+
+    # Entry point
+    workflow.set_entry_point("coder")
+
+    # Sequential edges
+    workflow.add_edge("coder", "tester")
+
+    # Conditional branching
+    workflow.add_conditional_edges(
+        "tester",
+        route_tester_outcome,
+        {
+            "end_success": END,
+            "retry_coder": "coder",
+            "trigger_rollback": "rollback"
+        }
+    )
+
+    workflow.add_edge("rollback", END)
+
+    return workflow.compile()
