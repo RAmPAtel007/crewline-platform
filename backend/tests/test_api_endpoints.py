@@ -1,0 +1,60 @@
+import shutil
+import tempfile
+from pathlib import Path
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.config import settings
+
+client = TestClient(app)
+
+
+def test_health_endpoint():
+    """Verify health check returns online status and app metadata."""
+    response = client.get("/health")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "online"
+    assert data["app"] == "Crewline"
+    assert "version" in data
+
+
+def test_create_and_fetch_task():
+    """Verify creating a task through FastAPI executes the loop and returns task details."""
+    settings.MOCK_LLM = True
+
+    source_toy = Path(__file__).resolve().parent.parent.parent / "toy_repos" / "math_calculator"
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        dest_toy = Path(tmpdir) / "math_calculator"
+        shutil.copytree(source_toy, dest_toy)
+
+        payload = {
+            "repo_path_or_url": str(dest_toy),
+            "task_description": "Fix divide in calc.py so that it divides a by b",
+            "target_type": "software",
+            "max_attempts": 3,
+        }
+
+        # 1. POST /api/tasks
+        res = client.post("/api/tasks", json=payload)
+        assert res.status_code == 200
+        task_data = res.json()
+
+        assert task_data["status"] == "SUCCESS"
+        assert task_data["attempts"] == 1
+        assert "task_id" in task_data
+
+        task_id = task_data["task_id"]
+
+        # 2. GET /api/tasks/{task_id}
+        res_get = client.get(f"/api/tasks/{task_id}")
+        assert res_get.status_code == 200
+        assert res_get.json()["task_id"] == task_id
+        assert res_get.json()["status"] == "SUCCESS"
+
+        # 3. GET /api/tasks
+        res_list = client.get("/api/tasks")
+        assert res_list.status_code == 200
+        all_tasks = res_list.json()
+        assert any(t["task_id"] == task_id for t in all_tasks)
