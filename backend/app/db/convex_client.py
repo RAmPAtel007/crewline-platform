@@ -2,13 +2,18 @@ import os
 import logging
 from typing import Optional, Any, Dict, List
 from convex import ConvexClient
+from dotenv import load_dotenv
+
+# Ensure environment variables are loaded
+load_dotenv()
+from app.config import settings
 
 logger = logging.getLogger("crewline.convex")
 
 
 class ConvexService:
     def __init__(self, convex_url: Optional[str] = None):
-        self.url = convex_url or os.getenv("CONVEX_URL", "")
+        self.url = convex_url or settings.CONVEX_URL or os.getenv("CONVEX_URL", "")
         self.client = ConvexClient(self.url) if self.url else None
 
     def is_configured(self) -> bool:

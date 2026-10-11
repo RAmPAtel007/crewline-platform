@@ -5,10 +5,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     # Google Gemini API
     GEMINI_API_KEY: Optional[str] = None
-    DEFAULT_MODEL: str = "gemini-2.0-flash"
-    PLANNER_MODEL: str = "gemini-2.0-pro"
-    CODER_MODEL: str = "gemini-2.0-pro"
-    REVIEWER_MODEL: str = "gemini-2.0-flash"
+    DEFAULT_MODEL: str = "gemini-2.5-flash"
+    PLANNER_MODEL: str = "gemini-2.5-flash"
+    CODER_MODEL: str = "gemini-2.5-flash"
+    REVIEWER_MODEL: str = "gemini-2.5-flash"
 
     # Mock mode for testing without API keys
     MOCK_LLM: bool = False
@@ -36,7 +36,7 @@ class Settings(BaseSettings):
     ESP32_BAUD: int = 115200
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=["backend/.env", ".env"],
         env_file_encoding="utf-8",
         extra="ignore"
     )

@@ -40,11 +40,29 @@ ALLOWED_EXTENSIONS = {
 }
 
 
+def strip_bom_from_repo(repo_path: Path):
+    """Strips UTF-8 BOM from text files to prevent git diff & patch failures on Windows."""
+    for root, dirs, files in os.walk(repo_path):
+        dirs[:] = [d for d in dirs if d not in IGNORED_DIRS and not d.startswith(".")]
+        for file in files:
+            file_path = Path(root) / file
+            if file_path.suffix.lower() in ALLOWED_EXTENSIONS or file in {"Makefile", "Dockerfile"}:
+                try:
+                    data = file_path.read_bytes()
+                    if data.startswith(b"\xef\xbb\xbf"):
+                        file_path.write_bytes(data[3:])
+                except Exception:
+                    pass
+
+
 def ensure_git_repo(repo_path: str) -> str:
     """Ensure directory is an initialized git repository with at least one baseline commit."""
     path = Path(repo_path).resolve()
     if not path.exists():
         raise FileNotFoundError(f"Target repository path does not exist: {path}")
+
+    # Strip any Windows UTF-8 BOM markers before committing
+    strip_bom_from_repo(path)
 
     git_dir = path / ".git"
     if not git_dir.exists():
@@ -81,7 +99,7 @@ def get_repo_files(repo_path: str, max_file_size_kb: int = 100) -> Dict[str, str
                 try:
                     if file_path.stat().st_size <= max_file_size_kb * 1024:
                         rel_path = file_path.relative_to(path).as_posix()
-                        content = file_path.read_text(encoding="utf-8", errors="replace")
+                        content = file_path.read_text(encoding="utf-8-sig", errors="replace")
                         files_map[rel_path] = content
                 except Exception:
                     pass
@@ -99,6 +117,73 @@ def format_files_for_prompt(files_map: Dict[str, str]) -> str:
     return "\n\n".join(formatted_chunks)
 
 
+def apply_diff_python_fallback(repo_path: Path, patch_str: str) -> Tuple[bool, str]:
+    """
+    Fallback parser and applier when git apply fails due to Windows BOM,
+    newline discrepancies, or slight context fuzz.
+    """
+    try:
+        lines = patch_str.splitlines()
+        applied_any = False
+        i = 0
+        while i < len(lines):
+            line = lines[i]
+            if line.startswith("+++ b/") or line.startswith("+++ "):
+                target_rel = line.split(" ", 1)[1].lstrip("b/").strip()
+                target_file = (repo_path / target_rel).resolve()
+                if not target_file.exists():
+                    i += 1
+                    continue
+
+                # Advance to hunk header
+                i += 1
+                while i < len(lines) and not lines[i].startswith("@@"):
+                    i += 1
+
+                if i >= len(lines):
+                    break
+
+                # Collect hunk diff lines
+                old_hunk_lines = []
+                new_hunk_lines = []
+                i += 1
+                while i < len(lines) and not lines[i].startswith("@@") and not lines[i].startswith("diff --git") and not lines[i].startswith("--- "):
+                    hl = lines[i]
+                    if hl.startswith("-"):
+                        old_hunk_lines.append(hl[1:])
+                    elif hl.startswith("+"):
+                        new_hunk_lines.append(hl[1:])
+                    elif hl.startswith(" "):
+                        old_hunk_lines.append(hl[1:])
+                        new_hunk_lines.append(hl[1:])
+                    i += 1
+
+                old_chunk = "\n".join(old_hunk_lines)
+                new_chunk = "\n".join(new_hunk_lines)
+
+                # Read target file with BOM tolerance
+                file_text = target_file.read_text(encoding="utf-8-sig", errors="replace")
+                had_crlf = "\r\n" in file_text
+                norm_text = file_text.replace("\r\n", "\n")
+
+                if old_chunk in norm_text:
+                    norm_text = norm_text.replace(old_chunk, new_chunk, 1)
+                    if had_crlf:
+                        norm_text = norm_text.replace("\n", "\r\n")
+
+                    target_file.write_text(norm_text, encoding="utf-8")
+                    applied_any = True
+                continue
+            i += 1
+
+        if applied_any:
+            subprocess.run(["git", "add", "."], cwd=str(repo_path), capture_output=True, text=True)
+            return True, ""
+        return False, "Python fallback patcher could not find matching target lines."
+    except Exception as e:
+        return False, f"Python fallback patcher error: {str(e)}"
+
+
 def apply_unified_diff(repo_path: str, patch_str: str) -> Tuple[bool, str]:
     """
     Applies a standard unified git diff to the target repository.
@@ -109,10 +194,21 @@ def apply_unified_diff(repo_path: str, patch_str: str) -> Tuple[bool, str]:
     if not patch_str:
         return False, "Empty diff patch received."
 
+    # Strip BOM from target files in repo before applying patch
+    strip_bom_from_repo(path)
+
     # Normalize newlines
     patch_str = patch_str.replace("\r\n", "\n") + "\n"
 
-    # 1. Attempt standard git apply with whitespace fix
+    # Ensure standard diff --git header if missing
+    import re
+    if not patch_str.startswith("diff --git"):
+        header_match = re.search(r"--- a/(.*?)\n\+\+\+ b/(.*?)\n", patch_str)
+        if header_match:
+            path_a, path_b = header_match.group(1), header_match.group(2)
+            patch_str = f"diff --git a/{path_a} b/{path_b}\n" + patch_str
+
+    # 1. Standard git apply with whitespace fix
     proc = subprocess.run(
         ["git", "apply", "--whitespace=fix", "-"],
         input=patch_str,
@@ -120,23 +216,37 @@ def apply_unified_diff(repo_path: str, patch_str: str) -> Tuple[bool, str]:
         capture_output=True,
         text=True,
     )
-
     if proc.returncode == 0:
         return True, ""
 
-    # 2. Fallback: git apply ignoring whitespace discrepancies
-    fallback_proc = subprocess.run(
+    # 2. Fallback: ignore whitespace discrepancies
+    proc2 = subprocess.run(
         ["git", "apply", "--ignore-space-change", "--ignore-whitespace", "-"],
         input=patch_str,
         cwd=str(path),
         capture_output=True,
         text=True,
     )
-
-    if fallback_proc.returncode == 0:
+    if proc2.returncode == 0:
         return True, ""
 
-    error_msg = proc.stderr.strip() or fallback_proc.stderr.strip() or "git apply failed with non-zero exit code"
+    # 3. Fallback: recount lines
+    proc3 = subprocess.run(
+        ["git", "apply", "--recount", "--ignore-whitespace", "-"],
+        input=patch_str,
+        cwd=str(path),
+        capture_output=True,
+        text=True,
+    )
+    if proc3.returncode == 0:
+        return True, ""
+
+    # 4. Fallback: Python direct hunk patcher
+    fb_success, fb_err = apply_diff_python_fallback(path, patch_str)
+    if fb_success:
+        return True, ""
+
+    error_msg = proc.stderr.strip() or proc2.stderr.strip() or fb_err or "git apply failed"
     return False, error_msg
 
 
