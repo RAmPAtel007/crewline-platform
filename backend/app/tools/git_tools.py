@@ -69,8 +69,12 @@ def ensure_git_repo(repo_path: str) -> str:
         subprocess.run(["git", "init"], cwd=str(path), check=True, capture_output=True, text=True)
         subprocess.run(["git", "config", "user.email", "agent@crewline.dev"], cwd=str(path), check=True, capture_output=True)
         subprocess.run(["git", "config", "user.name", "Crewline Agent"], cwd=str(path), check=True, capture_output=True)
-        subprocess.run(["git", "add", "."], cwd=str(path), check=True, capture_output=True)
-        subprocess.run(["git", "commit", "-m", "Baseline commit for Crewline tracking"], cwd=str(path), check=True, capture_output=True)
+
+    # Stage any existing files or untracked files before baseline
+    subprocess.run(["git", "add", "-A"], cwd=str(path), check=True, capture_output=True)
+    status_res = subprocess.run(["git", "status", "--porcelain"], cwd=str(path), capture_output=True, text=True)
+    if status_res.stdout.strip():
+        subprocess.run(["git", "commit", "-m", "Baseline snapshot for Crewline tracking"], cwd=str(path), check=True, capture_output=True)
 
     # Fetch HEAD commit SHA
     res = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(path), capture_output=True, text=True)
@@ -78,8 +82,7 @@ def ensure_git_repo(repo_path: str) -> str:
         return res.stdout.strip()
 
     # If no commit exists yet, create one
-    subprocess.run(["git", "add", "."], cwd=str(path), check=True, capture_output=True)
-    subprocess.run(["git", "commit", "-m", "Baseline commit for Crewline tracking"], cwd=str(path), check=True, capture_output=True)
+    subprocess.run(["git", "commit", "--allow-empty", "-m", "Baseline commit for Crewline tracking"], cwd=str(path), check=True, capture_output=True)
     res = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(path), capture_output=True, text=True)
     return res.stdout.strip()
 
@@ -117,10 +120,24 @@ def format_files_for_prompt(files_map: Dict[str, str]) -> str:
     return "\n\n".join(formatted_chunks)
 
 
+def _find_file_case_insensitive(repo_path: Path, rel_str: str) -> Optional[Path]:
+    """Locate file path case-insensitively on Windows."""
+    direct = (repo_path / rel_str).resolve()
+    if direct.exists():
+        return direct
+    parent_dir = repo_path / Path(rel_str).parent
+    if parent_dir.exists():
+        target_lower = Path(rel_str).name.lower()
+        for f in parent_dir.iterdir():
+            if f.name.lower() == target_lower:
+                return f
+    return None
+
+
 def apply_diff_python_fallback(repo_path: Path, patch_str: str) -> Tuple[bool, str]:
     """
     Fallback parser and applier when git apply fails due to Windows BOM,
-    newline discrepancies, or slight context fuzz.
+    newline discrepancies, file deletion, or file creation.
     """
     try:
         lines = patch_str.splitlines()
@@ -128,10 +145,56 @@ def apply_diff_python_fallback(repo_path: Path, patch_str: str) -> Tuple[bool, s
         i = 0
         while i < len(lines):
             line = lines[i]
+
+            # Case A: File Deletion (+++ /dev/null or deleted file mode)
+            if "deleted file mode" in line or line.startswith("+++ /dev/null"):
+                # Find deleted file target from previous --- a/ or diff --git line
+                del_path = None
+                for back in range(max(0, i - 3), i + 2):
+                    if back < len(lines):
+                        if lines[back].startswith("--- a/"):
+                            del_path = lines[back].split("--- a/", 1)[1].strip()
+                            break
+                        elif lines[back].startswith("diff --git a/"):
+                            del_path = lines[back].split("diff --git a/", 1)[1].split(" ", 1)[0].strip()
+                            break
+                if del_path:
+                    target_file = _find_file_case_insensitive(repo_path, del_path)
+                    if target_file and target_file.exists():
+                        target_file.unlink()
+                        applied_any = True
+                    elif not target_file:
+                        # File is already gone
+                        applied_any = True
+                i += 1
+                continue
+
+            # Case B: File Creation (--- /dev/null)
+            if line.startswith("--- /dev/null"):
+                i += 1
+                if i < len(lines) and (lines[i].startswith("+++ b/") or lines[i].startswith("+++ ")):
+                    target_rel = lines[i].split(" ", 1)[1].lstrip("b/").strip()
+                    target_file = (repo_path / target_rel).resolve()
+                    # Collect added lines
+                    i += 1
+                    while i < len(lines) and not lines[i].startswith("@@"):
+                        i += 1
+                    i += 1
+                    new_lines = []
+                    while i < len(lines) and not lines[i].startswith("@@") and not lines[i].startswith("diff --git"):
+                        if lines[i].startswith("+"):
+                            new_lines.append(lines[i][1:])
+                        i += 1
+                    target_file.parent.mkdir(parents=True, exist_ok=True)
+                    target_file.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+                    applied_any = True
+                    continue
+
+            # Case C: Standard Modification
             if line.startswith("+++ b/") or line.startswith("+++ "):
                 target_rel = line.split(" ", 1)[1].lstrip("b/").strip()
-                target_file = (repo_path / target_rel).resolve()
-                if not target_file.exists():
+                target_file = _find_file_case_insensitive(repo_path, target_rel)
+                if not target_file or not target_file.exists():
                     i += 1
                     continue
 
@@ -177,7 +240,7 @@ def apply_diff_python_fallback(repo_path: Path, patch_str: str) -> Tuple[bool, s
             i += 1
 
         if applied_any:
-            subprocess.run(["git", "add", "."], cwd=str(repo_path), capture_output=True, text=True)
+            subprocess.run(["git", "add", "-A"], cwd=str(repo_path), capture_output=True, text=True)
             return True, ""
         return False, "Python fallback patcher could not find matching target lines."
     except Exception as e:

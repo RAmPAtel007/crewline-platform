@@ -35,6 +35,13 @@ class Settings(BaseSettings):
     ESP32_PORT: str = "COM3"
     ESP32_BAUD: int = 115200
 
+    # Docker Sandbox Settings
+    USE_DOCKER_SANDBOX: bool = True
+    DOCKER_IMAGE: str = "python:3.12-slim"
+    DOCKER_MEMORY_LIMIT: str = "512m"
+    DOCKER_CPU_LIMIT: str = "1.0"
+    DOCKER_TIMEOUT_SECONDS: int = 45
+
     model_config = SettingsConfigDict(
         env_file=["backend/.env", ".env"],
         env_file_encoding="utf-8",

@@ -100,8 +100,9 @@ diff --git a/calc.py b/calc.py
         if not diff_patch:
             patch_error = "LLM output did not contain a valid unified diff format."
         else:
-            # First reset any uncommitted changes from prior failed attempts before applying fresh patch
-            rollback_repo(repo_path, state.get("initial_commit"))
+            # Reset uncommitted changes from prior failed attempts before applying fresh patch
+            if attempts > 1:
+                rollback_repo(repo_path, state.get("initial_commit"))
             success, err = apply_unified_diff(repo_path, diff_patch)
             if success:
                 patch_applied = True

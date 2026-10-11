@@ -157,7 +157,19 @@ def execute_task_sync(request: TaskRequest, task_id: Optional[str] = None) -> Ta
             completed_at=completed_time,
         )
 
-    # 8. Terminal Output
+    # 8. Commit changes to git history on SUCCESS
+    if final_status == "SUCCESS":
+        try:
+            import subprocess
+            from pathlib import Path
+            repo_dir = str(Path(request.repo_path_or_url).resolve())
+            subprocess.run(["git", "add", "-A"], cwd=repo_dir, capture_output=True)
+            clean_desc = request.task_description[:50].replace('"', '')
+            subprocess.run(["git", "commit", "-m", f"Crewline: {clean_desc}"], cwd=repo_dir, capture_output=True)
+        except Exception as e:
+            logger.warning(f"Auto-commit on task success failed: {e}")
+
+    # 9. Terminal Output
     console.print()
     if final_status == "SUCCESS":
         console.print(f"[bold green]✔ TASK COMPLETED SUCCESSFULLY in {final_state.get('attempts')} attempt(s)![/bold green]")

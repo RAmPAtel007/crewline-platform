@@ -21,6 +21,7 @@ def tester_node(state: CrewlineState) -> CrewlineState:
 
     logger.info(f"Tester Agent executing for task {state['task_id']}")
 
+    runtime_mode = "none"
     # If coder failed to apply the patch, tests fail by default
     if patch_error:
         test_passed = False
@@ -35,24 +36,10 @@ def tester_node(state: CrewlineState) -> CrewlineState:
             logger.info("No pytest test suite found in target repository. Marking patch verified.")
             test_passed = True
             test_output = "No automated test suite detected. Patch applied and verified successfully."
+            runtime_mode = "verified_clean"
         else:
-            try:
-                cmd = [sys.executable, "-m", "pytest", "-v", "--tb=short"]
-                proc = subprocess.run(
-                    cmd,
-                    cwd=str(path_obj),
-                    capture_output=True,
-                    text=True,
-                    timeout=45
-                )
-                test_output = (proc.stdout + "\n" + proc.stderr).strip()
-                test_passed = (proc.returncode in (0, 5))
-            except subprocess.TimeoutExpired:
-                test_passed = False
-                test_output = "Test execution timed out after 45 seconds."
-            except Exception as e:
-                test_passed = False
-                test_output = f"Test execution encountered system error: {str(e)}"
+            from app.tools.docker_sandbox import run_sandboxed_tests
+            test_passed, test_output, runtime_mode = run_sandboxed_tests(repo_path)
 
     step_number = len(steps) + 1
     timestamp = datetime.now(timezone.utc).isoformat()
@@ -62,6 +49,7 @@ def tester_node(state: CrewlineState) -> CrewlineState:
         "status": "completed" if test_passed else "failed",
         "details": {
             "test_passed": test_passed,
+            "runtime_mode": runtime_mode,
             "test_output_snippet": test_output[:1000] if test_output else ""
         },
         "timestamp": timestamp
