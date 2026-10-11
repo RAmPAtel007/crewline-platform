@@ -100,6 +100,7 @@ def execute_task_sync(request: TaskRequest, task_id: Optional[str] = None) -> Ta
         "test_output": "",
         "history": [],
         "steps": [],
+        "plan": None,
         "error_message": None,
     }
 

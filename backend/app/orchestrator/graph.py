@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from langgraph.graph import StateGraph, END
 
 from app.orchestrator.state import CrewlineState
+from app.agents.planner import planner_node
 from app.agents.coder import coder_node
 from app.agents.tester import tester_node
 from app.tools.git_tools import rollback_repo
@@ -77,14 +78,16 @@ def build_crewline_graph() -> StateGraph:
     workflow = StateGraph(CrewlineState)
 
     # Register Nodes
+    workflow.add_node("planner", planner_node)
     workflow.add_node("coder", coder_node)
     workflow.add_node("tester", tester_node)
     workflow.add_node("rollback", rollback_node)
 
     # Entry point
-    workflow.set_entry_point("coder")
+    workflow.set_entry_point("planner")
 
     # Sequential edges
+    workflow.add_edge("planner", "coder")
     workflow.add_edge("coder", "tester")
 
     # Conditional branching

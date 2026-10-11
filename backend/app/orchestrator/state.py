@@ -19,4 +19,5 @@ class CrewlineState(TypedDict):
     test_output: str
     history: List[str]
     steps: List[Dict[str, Any]]
+    plan: Optional[str]
     error_message: Optional[str]

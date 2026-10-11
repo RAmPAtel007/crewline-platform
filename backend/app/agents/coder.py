@@ -50,6 +50,9 @@ def coder_node(state: CrewlineState) -> CrewlineState:
         f"REPOSITORY FILES:\n{formatted_context}\n"
     ]
 
+    if state.get("plan"):
+        prompt_sections.append(f"ARCHITECTURAL BLUEPRINT (PLAN):\n{state['plan']}\n")
+
     if attempts > 1 and history:
         last_feedback = history[-1]
         prompt_sections.append(
