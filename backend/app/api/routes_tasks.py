@@ -3,7 +3,7 @@ from typing import List
 from fastapi import APIRouter, HTTPException, BackgroundTasks
 
 from app.schemas.task import TaskRequest, TaskResponse
-from app.orchestrator.runner import execute_task_sync, TASKS_DB
+from app.orchestrator.runner import execute_task_sync, resume_task_after_approval, TASKS_DB
 from app.db.convex_client import convex_service
 
 logger = logging.getLogger("crewline.api.tasks")
@@ -21,6 +21,32 @@ def create_task(request: TaskRequest):
         return response
     except Exception as e:
         logger.error(f"Error executing task: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/{task_id}/approve", response_model=TaskResponse)
+def approve_task(task_id: str):
+    """Approve a paused high-risk task and resume execution to apply and test."""
+    try:
+        response = resume_task_after_approval(task_id, approved=True)
+        return response
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        logger.error(f"Error approving task {task_id}: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/{task_id}/reject", response_model=TaskResponse)
+def reject_task(task_id: str):
+    """Reject a high-risk task and roll back repository changes."""
+    try:
+        response = resume_task_after_approval(task_id, approved=False)
+        return response
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        logger.error(f"Error rejecting task {task_id}: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 

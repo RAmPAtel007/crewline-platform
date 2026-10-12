@@ -31,6 +31,8 @@ class TaskResponse(BaseModel):
     applied_patch: Optional[str] = None
     test_output: Optional[str] = None
     steps: List[StepRecord] = Field(default_factory=list)
+    approval_required: bool = False
+    approval_reason: Optional[str] = None
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     completed_at: Optional[str] = None
     error_message: Optional[str] = None

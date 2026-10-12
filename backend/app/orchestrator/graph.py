@@ -5,6 +5,7 @@ from langgraph.graph import StateGraph, END
 from app.orchestrator.state import CrewlineState
 from app.agents.planner import planner_node
 from app.agents.coder import coder_node
+from app.agents.approval import approval_node
 from app.agents.tester import tester_node
 from app.tools.git_tools import rollback_repo
 from app.db.convex_client import convex_service
@@ -73,6 +74,14 @@ def route_tester_outcome(state: CrewlineState) -> str:
     return "trigger_rollback"
 
 
+def route_approval_outcome(state: CrewlineState) -> str:
+    """Routes to END if human approval is required, otherwise proceeds to testing."""
+    if state.get("status") == "WAITING_APPROVAL":
+        logger.info(f"Task {state.get('task_id', 'unknown')} pausing for human approval.")
+        return "pause_for_human"
+    return "proceed_to_tester"
+
+
 def build_crewline_graph() -> StateGraph:
     """Constructs and compiles the Crewline LangGraph state machine."""
     workflow = StateGraph(CrewlineState)
@@ -80,6 +89,7 @@ def build_crewline_graph() -> StateGraph:
     # Register Nodes
     workflow.add_node("planner", planner_node)
     workflow.add_node("coder", coder_node)
+    workflow.add_node("approval", approval_node)
     workflow.add_node("tester", tester_node)
     workflow.add_node("rollback", rollback_node)
 
@@ -88,9 +98,19 @@ def build_crewline_graph() -> StateGraph:
 
     # Sequential edges
     workflow.add_edge("planner", "coder")
-    workflow.add_edge("coder", "tester")
+    workflow.add_edge("coder", "approval")
 
-    # Conditional branching
+    # Conditional approval branching
+    workflow.add_conditional_edges(
+        "approval",
+        route_approval_outcome,
+        {
+            "pause_for_human": END,
+            "proceed_to_tester": "tester",
+        }
+    )
+
+    # Conditional testing branching
     workflow.add_conditional_edges(
         "tester",
         route_tester_outcome,

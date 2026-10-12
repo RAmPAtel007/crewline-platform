@@ -9,6 +9,7 @@ import { Navbar } from "@/components/Navbar";
 import { RunList, RunItem } from "@/components/RunList";
 import { PipelineVisualizer } from "@/components/PipelineVisualizer";
 import { DiffViewer } from "@/components/DiffViewer";
+import { ApprovalBanner } from "@/components/ApprovalBanner";
 import { LogTerminal } from "@/components/LogTerminal";
 import { TaskModal } from "@/components/TaskModal";
 import { FolderCode, Sparkles } from "lucide-react";
@@ -70,6 +71,9 @@ export default function DashboardPage() {
 
               {/* State Machine Pipeline visualizer */}
               <PipelineVisualizer run={selectedRun} />
+
+              {/* Human-in-the-Loop Risk Gate Banner */}
+              <ApprovalBanner run={selectedRun} />
 
               {/* Unified Diff Viewer */}
               <div className="flex-1 overflow-hidden">

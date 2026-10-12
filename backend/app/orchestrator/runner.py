@@ -13,7 +13,7 @@ if hasattr(sys.stderr, "reconfigure"):
 from app.orchestrator.state import CrewlineState
 from app.orchestrator.graph import build_crewline_graph
 from app.schemas.task import TaskRequest, TaskResponse, StepRecord
-from app.tools.git_tools import ensure_git_repo, get_git_diff
+from app.tools.git_tools import ensure_git_repo, get_git_diff, rollback_repo, apply_unified_diff
 from app.db.convex_client import convex_service
 from app.config import settings
 
@@ -22,6 +22,7 @@ console = Console(force_terminal=True)
 
 # In-memory registry of active/recent runs
 TASKS_DB: Dict[str, TaskResponse] = {}
+STATES_DB: Dict[str, CrewlineState] = {}
 
 
 def execute_task_sync(request: TaskRequest, task_id: Optional[str] = None) -> TaskResponse:
@@ -101,6 +102,8 @@ def execute_task_sync(request: TaskRequest, task_id: Optional[str] = None) -> Ta
         "history": [],
         "steps": [],
         "plan": None,
+        "approval_required": False,
+        "approval_reason": None,
         "error_message": None,
     }
 
@@ -108,11 +111,19 @@ def execute_task_sync(request: TaskRequest, task_id: Optional[str] = None) -> Ta
     engine = build_crewline_graph()
     final_state = engine.invoke(initial_state)
 
+    # Cache state for resume/approval
+    STATES_DB[task_id] = final_state
+
     # 6. Format Result & Status
     completed_time = datetime.now(timezone.utc).isoformat()
-    final_status = "SUCCESS" if final_state.get("test_passed") else (
-        "ROLLED_BACK" if final_state.get("status") == "ROLLED_BACK" else "FAILED"
-    )
+    if final_state.get("status") == "WAITING_APPROVAL":
+        final_status = "WAITING_APPROVAL"
+    elif final_state.get("test_passed"):
+        final_status = "SUCCESS"
+    elif final_state.get("status") == "ROLLED_BACK":
+        final_status = "ROLLED_BACK"
+    else:
+        final_status = "FAILED"
 
     applied_patch = get_git_diff(request.repo_path_or_url) if final_status == "SUCCESS" else final_state.get("current_diff")
 
@@ -139,8 +150,10 @@ def execute_task_sync(request: TaskRequest, task_id: Optional[str] = None) -> Ta
         applied_patch=applied_patch,
         test_output=final_state.get("test_output"),
         steps=step_records,
+        approval_required=final_state.get("approval_required", False),
+        approval_reason=final_state.get("approval_reason"),
         created_at=start_time,
-        completed_at=completed_time,
+        completed_at=completed_time if final_status != "WAITING_APPROVAL" else None,
         error_message=final_state.get("error_message"),
     )
 
@@ -178,3 +191,107 @@ def execute_task_sync(request: TaskRequest, task_id: Optional[str] = None) -> Ta
         console.print(f"[bold red]✖ TASK {final_status}: {final_state.get('error_message')}[/bold red]")
 
     return response
+
+
+def resume_task_after_approval(task_id: str, approved: bool) -> TaskResponse:
+    """Resumes execution after a human approves or rejects a high-risk change."""
+    # Lookup by task_id or convex_run_id
+    resolved_id = task_id
+    if resolved_id not in TASKS_DB:
+        for tid, t in TASKS_DB.items():
+            if t.convex_run_id == task_id:
+                resolved_id = tid
+                break
+    if resolved_id not in TASKS_DB:
+        raise ValueError(f"Task '{task_id}' not found in active tasks.")
+
+    task_id = resolved_id
+    task_resp = TASKS_DB[task_id]
+    state = STATES_DB.get(task_id, {})
+    repo_path = task_resp.repo_path
+    diff_patch = task_resp.applied_patch or state.get("current_diff", "")
+    convex_run_id = task_resp.convex_run_id
+    completed_time = datetime.now(timezone.utc).isoformat()
+
+    if not approved:
+        # Rejection: Discard patch & Rollback
+        logger.info(f"Task {task_id} rejected by user. Rolling back...")
+        rollback_repo(repo_path, state.get("initial_commit"))
+        final_status = "ROLLED_BACK"
+        err_msg = "Task rejected by human reviewer. Changes were rolled back."
+
+        task_resp.status = final_status
+        task_resp.error_message = err_msg
+        task_resp.completed_at = completed_time
+
+        if convex_run_id:
+            convex_service.update_run_status(
+                run_id=convex_run_id,
+                status=final_status,
+                error_message=err_msg,
+                completed_at=completed_time,
+            )
+            convex_service.resolve_approval(run_id=convex_run_id, status="REJECTED")
+
+        return task_resp
+
+    # Approval: Apply patch & run tests
+    logger.info(f"Task {task_id} approved by user. Applying patch and running tests...")
+    apply_success, apply_err = apply_unified_diff(repo_path, diff_patch)
+
+    if not apply_success:
+        final_status = "FAILED"
+        err_msg = f"Approved patch failed to apply: {apply_err}"
+        task_resp.status = final_status
+        task_resp.error_message = err_msg
+        task_resp.completed_at = completed_time
+
+        if convex_run_id:
+            convex_service.update_run_status(
+                run_id=convex_run_id,
+                status=final_status,
+                error_message=err_msg,
+                completed_at=completed_time,
+            )
+            convex_service.resolve_approval(run_id=convex_run_id, status="REJECTED")
+        return task_resp
+
+    # Run tests using Docker sandbox or fallback
+    from app.tools.docker_sandbox import run_sandboxed_tests
+    test_passed, test_out, mode = run_sandboxed_tests(repo_path)
+
+    if test_passed:
+        final_status = "SUCCESS"
+        err_msg = None
+        # Auto-commit to git
+        try:
+            import subprocess
+            from pathlib import Path
+            repo_dir = str(Path(repo_path).resolve())
+            subprocess.run(["git", "add", "-A"], cwd=repo_dir, capture_output=True)
+            clean_desc = task_resp.task_description[:50].replace('"', '')
+            subprocess.run(["git", "commit", "-m", f"Crewline (Approved): {clean_desc}"], cwd=repo_dir, capture_output=True)
+        except Exception as e:
+            logger.warning(f"Auto-commit on approval success failed: {e}")
+    else:
+        final_status = "FAILED"
+        err_msg = "Tests failed after patch application."
+
+    task_resp.status = final_status
+    task_resp.test_output = test_out
+    task_resp.error_message = err_msg
+    task_resp.applied_patch = get_git_diff(repo_path) or diff_patch
+    task_resp.completed_at = completed_time
+
+    if convex_run_id:
+        convex_service.update_run_status(
+            run_id=convex_run_id,
+            status=final_status,
+            applied_patch=task_resp.applied_patch,
+            test_output=test_out,
+            error_message=err_msg,
+            completed_at=completed_time,
+        )
+        convex_service.resolve_approval(run_id=convex_run_id, status="APPROVED" if test_passed else "REJECTED")
+
+    return task_resp

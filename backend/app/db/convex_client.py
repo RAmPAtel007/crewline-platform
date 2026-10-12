@@ -120,6 +120,39 @@ class ConvexService:
             logger.error(f"Convex list_runs failed: {e}")
             return []
 
+    def create_approval(self, run_id: str, reason: str, risk_level: str = "HIGH") -> bool:
+        if not self.is_configured() or not run_id:
+            return False
+        try:
+            self.client.mutation(
+                "approvals:createApproval",
+                {
+                    "runId": run_id,
+                    "reason": reason,
+                    "riskLevel": risk_level,
+                },
+            )
+            return True
+        except Exception as e:
+            logger.error(f"Convex create_approval failed: {e}")
+            return False
+
+    def resolve_approval(self, run_id: str, status: str) -> bool:
+        if not self.is_configured() or not run_id:
+            return False
+        try:
+            self.client.mutation(
+                "approvals:resolveApproval",
+                {
+                    "runId": run_id,
+                    "status": status,
+                },
+            )
+            return True
+        except Exception as e:
+            logger.error(f"Convex resolve_approval failed: {e}")
+            return False
+
 
 # Global singleton instance
 convex_service = ConvexService()

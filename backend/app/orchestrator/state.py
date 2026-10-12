@@ -20,4 +20,6 @@ class CrewlineState(TypedDict):
     history: List[str]
     steps: List[Dict[str, Any]]
     plan: Optional[str]
+    approval_required: bool
+    approval_reason: Optional[str]
     error_message: Optional[str]

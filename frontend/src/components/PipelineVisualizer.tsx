@@ -1,7 +1,7 @@
 "use client";
 
 import { RunItem } from "./RunList";
-import { CheckCircle2, Code2, Cpu, FileSearch, Flame, Play, RotateCcw, ShieldCheck, Terminal, AlertCircle } from "lucide-react";
+import { CheckCircle2, Code2, Cpu, FileSearch, Flame, Play, RotateCcw, ShieldCheck, ShieldAlert, Terminal, AlertCircle, Clock, UserCheck } from "lucide-react";
 
 interface PipelineVisualizerProps {
   run: RunItem | null;
@@ -21,35 +21,43 @@ export function PipelineVisualizer({ run }: PipelineVisualizerProps) {
   const isSuccess = run.status === "SUCCESS";
   const isRolledBack = run.status === "ROLLED_BACK";
   const isFailed = run.status === "FAILED";
+  const isWaitingApproval = run.status === "WAITING_APPROVAL";
 
   const nodes = [
     {
       id: "planner",
       label: "Planner",
-      subtitle: "Context & Tree-sitter AST",
+      subtitle: "Context & AST",
       icon: FileSearch,
       status: "completed",
     },
     {
       id: "coder",
       label: "Coder Agent",
-      subtitle: "Gemini Unified Diff",
+      subtitle: "Unified Diff",
       icon: Code2,
       status: isRunning ? "active" : "completed",
     },
     {
+      id: "approval",
+      label: "HITL Gate",
+      subtitle: isWaitingApproval ? "Approval Required" : "Evaluator Pass",
+      icon: isWaitingApproval ? ShieldAlert : ShieldCheck,
+      status: isWaitingApproval ? "waiting_approval" : "completed",
+    },
+    {
       id: "tester",
-      label: run.targetType === "esp32" ? "PlatformIO & HIL" : "Docker Pytest Sandbox",
-      subtitle: run.targetType === "esp32" ? "USB Flash & Serial Validation" : "Pytest Isolation Runner",
+      label: run.targetType === "esp32" ? "PlatformIO & HIL" : "Docker Sandbox",
+      subtitle: run.targetType === "esp32" ? "Flash Validation" : "Pytest Runner",
       icon: run.targetType === "esp32" ? Cpu : Terminal,
-      status: isRunning ? "active" : (isSuccess ? "completed" : "failed"),
+      status: isWaitingApproval ? "pending" : (isRunning ? "active" : (isSuccess ? "completed" : "failed")),
     },
     {
       id: "outcome",
-      label: isSuccess ? "Success (Merged)" : isRolledBack ? "Rolled Back" : "Failed",
-      subtitle: isSuccess ? "All tests passing" : isRolledBack ? "Max attempts exceeded" : "Execution halted",
-      icon: isSuccess ? CheckCircle2 : isRolledBack ? RotateCcw : AlertCircle,
-      status: isSuccess ? "completed" : isRolledBack ? "rolled_back" : "failed",
+      label: isSuccess ? "Success" : isRolledBack ? "Rolled Back" : isWaitingApproval ? "Paused" : "Failed",
+      subtitle: isSuccess ? "All tests passing" : isRolledBack ? "Reverted" : isWaitingApproval ? "Awaiting Human" : "Halted",
+      icon: isSuccess ? CheckCircle2 : isRolledBack ? RotateCcw : isWaitingApproval ? Clock : AlertCircle,
+      status: isSuccess ? "completed" : isRolledBack ? "rolled_back" : isWaitingApproval ? "pending" : "failed",
     },
   ];
 
@@ -72,18 +80,26 @@ export function PipelineVisualizer({ run }: PipelineVisualizerProps) {
       </div>
 
       {/* Nodes visual track */}
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-        {nodes.map((node, idx) => {
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+        {nodes.map((node) => {
           const Icon = node.icon;
           const isActive = node.status === "active";
           const isCompleted = node.status === "completed";
+          const isWaiting = node.status === "waiting_approval";
+          const isPending = node.status === "pending";
           const isNodeRolledBack = node.status === "rolled_back";
           const isNodeFailed = node.status === "failed";
 
           let borderStyle = "border-slate-800 bg-slate-900/40 text-slate-400";
           let iconStyle = "bg-slate-800 text-slate-400";
 
-          if (isActive) {
+          if (isWaiting) {
+            borderStyle = "border-amber-500/60 bg-amber-950/20 text-amber-300 shadow-md shadow-amber-500/10 ring-1 ring-amber-500/40 animate-pulse";
+            iconStyle = "bg-amber-500 text-slate-950 font-bold";
+          } else if (isPending) {
+            borderStyle = "border-slate-800/60 bg-slate-900/20 text-slate-500 opacity-60";
+            iconStyle = "bg-slate-800/60 text-slate-600";
+          } else if (isActive) {
             borderStyle = "border-blue-500/60 bg-blue-950/20 text-blue-300 shadow-md shadow-blue-500/10 ring-1 ring-blue-500/40 animate-pulse";
             iconStyle = "bg-blue-500 text-white animate-bounce";
           } else if (isCompleted) {
