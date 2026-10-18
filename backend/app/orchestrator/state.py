@@ -22,4 +22,5 @@ class CrewlineState(TypedDict):
     plan: Optional[str]
     approval_required: bool
     approval_reason: Optional[str]
+    review_report: Optional[Dict[str, Any]]
     error_message: Optional[str]

@@ -24,6 +24,13 @@ def approval_node(state: CrewlineState) -> CrewlineState:
         repo_files=file_context,
     )
 
+    # Check for security scanner alerts from reviewer
+    review_report = state.get("review_report") or {}
+    if not needs_approval and review_report.get("risk_level") in ("CRITICAL", "HIGH"):
+        top_issue = review_report.get("issues", [{}])[0].get("message", "Security vulnerability detected in generated patch")
+        needs_approval = True
+        reason = f"Security Alert: {top_issue}"
+
     if needs_approval:
         logger.warning(f"Task {state['task_id']} requires human approval: {reason}")
         state["status"] = "WAITING_APPROVAL"

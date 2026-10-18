@@ -30,7 +30,10 @@ def test_state_machine_fixes_toy_bug():
         assert response.attempts == 1
         assert response.applied_patch is not None
         assert "diff --git a/calc.py b/calc.py" in response.applied_patch
-        assert len(response.steps) >= 3
+        assert len(response.steps) >= 4
         assert response.steps[0].node == "planner"
         assert response.steps[1].node == "coder"
-        assert response.steps[2].node == "tester"
+        assert response.steps[2].node == "reviewer"
+        assert response.steps[3].node == "tester"
+        assert response.review_report is not None
+        assert response.review_report["passed"] is True

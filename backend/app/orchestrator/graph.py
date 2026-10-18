@@ -5,6 +5,7 @@ from langgraph.graph import StateGraph, END
 from app.orchestrator.state import CrewlineState
 from app.agents.planner import planner_node
 from app.agents.coder import coder_node
+from app.agents.reviewer import reviewer_node
 from app.agents.approval import approval_node
 from app.agents.tester import tester_node
 from app.tools.git_tools import rollback_repo
@@ -89,6 +90,7 @@ def build_crewline_graph() -> StateGraph:
     # Register Nodes
     workflow.add_node("planner", planner_node)
     workflow.add_node("coder", coder_node)
+    workflow.add_node("reviewer", reviewer_node)
     workflow.add_node("approval", approval_node)
     workflow.add_node("tester", tester_node)
     workflow.add_node("rollback", rollback_node)
@@ -98,7 +100,8 @@ def build_crewline_graph() -> StateGraph:
 
     # Sequential edges
     workflow.add_edge("planner", "coder")
-    workflow.add_edge("coder", "approval")
+    workflow.add_edge("coder", "reviewer")
+    workflow.add_edge("reviewer", "approval")
 
     # Conditional approval branching
     workflow.add_conditional_edges(

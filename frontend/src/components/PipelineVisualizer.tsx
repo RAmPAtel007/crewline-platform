@@ -39,6 +39,13 @@ export function PipelineVisualizer({ run }: PipelineVisualizerProps) {
       status: isRunning ? "active" : "completed",
     },
     {
+      id: "reviewer",
+      label: "Security Review",
+      subtitle: "Secrets & AST Scan",
+      icon: ShieldCheck,
+      status: isRunning ? "active" : "completed",
+    },
+    {
       id: "approval",
       label: "HITL Gate",
       subtitle: isWaitingApproval ? "Approval Required" : "Evaluator Pass",
@@ -80,7 +87,7 @@ export function PipelineVisualizer({ run }: PipelineVisualizerProps) {
       </div>
 
       {/* Nodes visual track */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+      <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
         {nodes.map((node) => {
           const Icon = node.icon;
           const isActive = node.status === "active";

@@ -105,6 +105,7 @@ def init_task_run(request: TaskRequest, task_id: Optional[str] = None) -> tuple[
         "plan": None,
         "approval_required": False,
         "approval_reason": None,
+        "review_report": None,
         "error_message": None,
     }
 
@@ -185,6 +186,7 @@ def run_task_pipeline(
             steps=step_records,
             approval_required=final_state.get("approval_required", False),
             approval_reason=final_state.get("approval_reason"),
+            review_report=final_state.get("review_report"),
             created_at=start_time,
             completed_at=completed_time if final_status != "WAITING_APPROVAL" else None,
             error_message=final_state.get("error_message"),
