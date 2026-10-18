@@ -61,27 +61,24 @@ def supervisor_node(state: CrewlineState) -> CrewlineState:
     subagents: List[Dict[str, Any]] = []
 
     task_lower = task_desc.lower()
-    multi_agent_triggers = [
-        "panda", "lion", "tiger", "elephant", "animal", "image", "asset", "picture", 
-        "photo", "html", "web page", "frontend and backend", "multi-agent", "collaborat"
-    ]
+    media_triggers = ["image", "asset", "photo", "picture", "logo", "icon", "illustration", "media"]
+    frontend_triggers = ["html", "ui", "web page", "webpage", "frontend", "interface", "css", "layout"]
+    multi_agent_triggers = media_triggers + frontend_triggers + ["multi-agent", "collaborat", "frontend and backend"]
 
     def _build_default_fleet():
-        matched_animals = [a for a in ["panda", "lion", "tiger", "elephant"] if a in task_lower]
-        asset_desc = f" ({', '.join(matched_animals)})" if matched_animals else ""
         return (
             True,
             (
                 "Multi-Agent Dynamic Execution Plan:\n"
-                f"1. [Asset & Media Specialist] fetches and downloads high-resolution verified image assets{asset_desc}.\n"
-                "2. [Frontend UI Specialist] receives asset artifacts and constructs styled responsive HTML interface."
+                "1. [Asset & Media Specialist] dynamically searches and downloads verified media assets.\n"
+                "2. [Frontend UI Specialist] receives asset artifacts and constructs styled responsive UI."
             ),
             [
                 {
                     "id": "agent_asset",
                     "name": "Asset & Media Specialist",
                     "role": "asset_specialist",
-                    "goal": f"Search, fetch, and download verified local image assets{asset_desc}.",
+                    "goal": f"Search, fetch, and download verified local media assets matching: {task_desc}",
                     "depends_on": [],
                     "status": "pending",
                     "output": None,
@@ -91,7 +88,7 @@ def supervisor_node(state: CrewlineState) -> CrewlineState:
                     "id": "agent_frontend",
                     "name": "Frontend UI Specialist",
                     "role": "frontend_specialist",
-                    "goal": "Build an HTML presentation page embedding the assets provided by Asset Specialist.",
+                    "goal": f"Construct presentation interface implementing user objective: {task_desc}",
                     "depends_on": ["agent_asset"],
                     "status": "pending",
                     "output": None,

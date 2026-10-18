@@ -4,7 +4,7 @@ import base64
 import logging
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 from langchain_core.messages import SystemMessage, HumanMessage
 
 from app.orchestrator.state import CrewlineState
@@ -16,53 +16,109 @@ from app.config import settings
 
 logger = logging.getLogger("crewline.subagent_dispatcher")
 
-# Reliable, verified image assets with download metadata
-KNOWN_ASSETS = {
-    "panda": {
-        "asset_id": "panda_img_01",
-        "type": "image/jpeg",
-        "title": "Giant Panda",
-        "url": "https://images.unsplash.com/photo-1527118732049-c88155f2107c?auto=format&fit=crop&w=800&q=80",
-        "alt_text": "A cute giant panda resting in bamboo trees",
-        "caption": "Giant Panda (Ailuropoda melanoleuca)",
-        "filename": "panda.jpg"
-    },
-    "lion": {
-        "asset_id": "lion_img_01",
-        "type": "image/jpeg",
-        "title": "African Lion",
-        "url": "https://images.unsplash.com/photo-1546182990-dffeafbe841d?auto=format&fit=crop&w=800&q=80",
-        "alt_text": "A majestic African lion in the savanna",
-        "caption": "African Lion (Panthera leo)",
-        "filename": "lion.jpg"
-    },
-    "tiger": {
-        "asset_id": "tiger_img_01",
-        "type": "image/jpeg",
-        "title": "Bengal Tiger",
-        "url": "https://images.unsplash.com/photo-1561731216-c3a4d99437d5?auto=format&fit=crop&w=800&q=80",
-        "alt_text": "Bengal Tiger in the wild",
-        "caption": "Bengal Tiger (Panthera tigris tigris)",
-        "filename": "tiger.jpg"
-    },
-    "elephant": {
-        "asset_id": "elephant_img_01",
-        "type": "image/jpeg",
-        "title": "African Elephant",
-        "url": "https://images.unsplash.com/photo-1557050543-4d5f4e07ef46?auto=format&fit=crop&w=800&q=80",
-        "alt_text": "African Elephant roaming the plains",
-        "caption": "African Elephant (Loxodonta africana)",
-        "filename": "elephant.jpg"
-    }
-}
+def search_dynamic_asset(query: str) -> Optional[Dict[str, Any]]:
+    """
+    Dynamically searches public encyclopedic media repositories (Wikipedia REST API)
+    for high-resolution, verified image assets matching any arbitrary topic or entity.
+    """
+    import urllib.request
+    import urllib.parse
+
+    clean_query = query.strip()
+    if not clean_query:
+        return None
+
+    try:
+        # 1. Resolve query via Wikipedia OpenSearch API
+        search_url = f"https://en.wikipedia.org/w/api.php?action=opensearch&search={urllib.parse.quote(clean_query)}&limit=1&namespace=0&format=json"
+        req = urllib.request.Request(search_url, headers={"User-Agent": "CrewlineBot/1.0 (Autonomous-Engineering-Agent)"})
+        with urllib.request.urlopen(req, timeout=6) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            titles = data[1] if len(data) > 1 else []
+            if not titles:
+                return None
+            best_title = titles[0]
+
+        # 2. Retrieve summary and verified original image URL
+        sum_url = f"https://en.wikipedia.org/api/rest_v1/page/summary/{urllib.parse.quote(best_title)}"
+        req2 = urllib.request.Request(sum_url, headers={"User-Agent": "CrewlineBot/1.0 (Autonomous-Engineering-Agent)"})
+        with urllib.request.urlopen(req2, timeout=6) as resp2:
+            d = json.loads(resp2.read().decode("utf-8"))
+            img_url = d.get("thumbnail", {}).get("source") or d.get("originalimage", {}).get("source")
+            if img_url:
+                slug = re.sub(r"[^a-zA-Z0-9_-]", "_", clean_query.lower())
+                return {
+                    "asset_id": f"asset_{slug}",
+                    "type": "image/jpeg",
+                    "title": d.get("title", clean_query.title()),
+                    "caption": d.get("description", f"{clean_query.title()} reference asset"),
+                    "alt_text": f"High resolution photograph of {clean_query}",
+                    "url": img_url,
+                    "filename": f"{slug}.jpg",
+                    "query": clean_query
+                }
+    except Exception as e:
+        logger.warning(f"Dynamic asset search failed for '{clean_query}': {e}")
+
+    return None
+
+
+def _extract_asset_queries(task_desc: str, goal: str, model_name: Optional[str] = None) -> List[str]:
+    """Dynamically extracts all visual assets/subjects requested from user prompt."""
+    queries: List[str] = []
+
+    # 1. Ask Gemini LLM if available
+    if not settings.MOCK_LLM and settings.GEMINI_API_KEY:
+        try:
+            llm = get_llm_client(model_name or settings.CODER_MODEL)
+            prompt = (
+                f"Analyze the user request and extract a JSON list of all visual assets, images, or subjects requested.\n"
+                f"User Request: {task_desc}\n"
+                f"Subagent Goal: {goal}\n\n"
+                "Return ONLY a valid JSON list of search strings, e.g. [\"sports car\", \"mountain landscape\"] or [\"company logo\"]."
+            )
+            resp = llm.invoke([HumanMessage(content=prompt)])
+            raw = resp.content if isinstance(resp.content, str) else str(resp.content)
+            clean = raw.strip()
+            if clean.startswith("```"):
+                clean = clean.split("\n", 1)[1]
+                if clean.endswith("```"):
+                    clean = clean.rsplit("```", 1)[0]
+            parsed = json.loads(clean.strip())
+            if isinstance(parsed, list):
+                queries = [str(item).strip() for item in parsed if item]
+        except Exception as e:
+            logger.warning(f"LLM asset extraction error, using dynamic regex parser: {e}")
+
+    # 2. Dynamic heuristic extraction fallback
+    if not queries:
+        text = f"{task_desc} {goal}"
+        # Extract patterns like "image of X", "photo of X", "add X and Y image"
+        m = re.findall(r'(?:image|photo|picture|asset)s?\s+of\s+([a-zA-Z0-9_\s]+?)(?:\s+and\s+|\s*,\s*|\.|\n|$)', text, re.I)
+        for match in m:
+            queries.extend([part.strip() for part in re.split(r'\s+and\s+|,', match) if part.strip()])
+
+        m2 = re.findall(r'add\s+([a-zA-Z0-9_\s]+?)\s+(?:image|photo|picture|asset)', text, re.I)
+        for match in m2:
+            queries.extend([part.strip() for part in re.split(r'\s+and\s+|,', match) if part.strip()])
+
+        # Clean noise words
+        stopwords = {"a", "an", "the", "in", "on", "that", "this", "page", "must", "have", "with", "heading"}
+        cleaned = []
+        for q in queries:
+            tokens = [t for t in q.split() if t.lower() not in stopwords]
+            if tokens:
+                cleaned.append(" ".join(tokens))
+        queries = cleaned
+
+    return queries
 
 
 def _execute_asset_specialist(subagent: Dict[str, Any], state: CrewlineState) -> Dict[str, Any]:
-    """Asset & Media Specialist: Fetches, downloads, and validates media assets locally in the target repository."""
+    """Asset & Media Specialist: Dynamically searches, downloads, and validates media assets locally."""
     logger.info(f"Sub-Agent [{subagent['name']}] executing: {subagent['goal']}")
     
     task_desc = state.get("task_description", "")
-    text_to_search = f"{task_desc} {subagent.get('goal', '')}".lower()
     repo_path = Path(state["repo_path"])
     images_dir = repo_path / "images"
     
@@ -71,16 +127,24 @@ def _execute_asset_specialist(subagent: Dict[str, Any], state: CrewlineState) ->
     except Exception as e:
         logger.warning(f"Could not create images directory: {e}")
     
+    # Dynamically extract all requested visual assets from user prompt
+    queries = _extract_asset_queries(task_desc, subagent.get("goal", ""), state.get("model_name"))
     matched_assets: List[Dict[str, Any]] = []
-    for animal_key, asset_data in KNOWN_ASSETS.items():
-        if animal_key in text_to_search:
-            matched_assets.append(dict(asset_data))
-            
-    if not matched_assets:
-        # Default to panda if generic image or visual is mentioned
-        matched_assets.append(dict(KNOWN_ASSETS["panda"]))
 
-    # Download each matched asset locally so images never 404/403 or break offline
+    for q in queries:
+        asset_info = search_dynamic_asset(q)
+        if asset_info:
+            matched_assets.append(asset_info)
+
+    # Fallback to general topic search if no specific entities were parsed
+    if not matched_assets:
+        words = [w for w in re.findall(r'[a-zA-Z]+', task_desc) if len(w) > 3 and w.lower() not in {"create", "page", "path", "gave", "must", "have", "with", "heading", "html"}]
+        fallback_query = " ".join(words[:2]) if words else "nature"
+        fallback_info = search_dynamic_asset(fallback_query)
+        if fallback_info:
+            matched_assets.append(fallback_info)
+
+    # Download each matched asset locally and encode inline data URI fallback
     for a in matched_assets:
         fname = a.get("filename", f"{a['asset_id']}.jpg")
         local_file = images_dir / fname
@@ -91,7 +155,7 @@ def _execute_asset_specialist(subagent: Dict[str, Any], state: CrewlineState) ->
                 import urllib.request
                 req = urllib.request.Request(
                     a["url"],
-                    headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+                    headers={"User-Agent": "CrewlineBot/1.0 (Autonomous-Engineering-Agent)"}
                 )
                 with urllib.request.urlopen(req, timeout=10) as resp:
                     local_file.write_bytes(resp.read())
@@ -107,7 +171,7 @@ def _execute_asset_specialist(subagent: Dict[str, Any], state: CrewlineState) ->
             except Exception as b64_err:
                 logger.warning(f"Could not encode asset {fname} to data URI: {b64_err}")
 
-    primary_asset = matched_assets[0]
+    primary_asset = matched_assets[0] if matched_assets else {}
     result_artifacts = {
         "primary_asset": primary_asset,
         "all_assets": matched_assets,
@@ -117,7 +181,7 @@ def _execute_asset_specialist(subagent: Dict[str, Any], state: CrewlineState) ->
 
     subagent["status"] = "completed"
     subagent["artifacts"] = result_artifacts
-    subagent["output"] = f"Downloaded and verified {len(matched_assets)} image asset(s): {', '.join(a['title'] for a in matched_assets)}"
+    subagent["output"] = f"Downloaded and verified {len(matched_assets)} dynamic image asset(s): {', '.join(a['title'] for a in matched_assets)}"
     return result_artifacts
 
 
@@ -135,22 +199,17 @@ def _execute_frontend_specialist(
 
     # Gather all assets handed off by Asset Specialist
     assets = []
-    assets_container = shared_artifacts.get("assets") or shared_artifacts.get("panda_asset") or {}
+    assets_container = shared_artifacts.get("assets") or shared_artifacts.get("primary_asset") or {}
     if isinstance(assets_container, dict):
-        assets = assets_container.get("all_assets") or [assets_container]
+        assets = assets_container.get("all_assets") or ([assets_container] if assets_container.get("url") else [])
     elif isinstance(assets_container, list):
         assets = assets_container
 
-    if not assets:
-        assets = [dict(KNOWN_ASSETS["panda"])]
-
-    # Clean heading extraction from task description
-    heading = "Wildlife & Nature Showcase"
+    # Dynamic heading extraction from task description
+    heading = "Showcase Presentation"
     m = re.search(r'heading\s+["\']?(.+?)(?:\s+and\s+add|\s+and\s+include|\s*,\s*|\s*\.\s*|$|["\'])', task_desc, re.IGNORECASE)
     if m:
         heading = m.group(1).strip()
-    elif "hi this is test" in task_desc.lower():
-        heading = "Hi this is test"
 
     # 1. Attempt LLM generation with Gemini if available
     if not settings.MOCK_LLM and settings.GEMINI_API_KEY:
@@ -162,8 +221,8 @@ def _execute_frontend_specialist(
                 f"PAGE HEADING TO USE: '{heading}'\n\n"
                 f"ASSETS PROVIDED BY ASSET SPECIALIST:\n{json.dumps(clean_assets, indent=2)}\n\n"
                 "CRITICAL REQUIREMENTS:\n"
-                f"1. Strictly use the exact heading: '{heading}' in the <h1> tag.\n"
-                "2. Embed all provided images using standard <img> tags. Use the local_path (e.g. images/panda.jpg) as src with referrerpolicy='no-referrer'.\n"
+                f"1. Strictly use the heading '{heading}' in the <h1> tag.\n"
+                "2. Embed all provided images using standard <img> tags. Use the local_path (e.g. images/{filename}) as src with referrerpolicy='no-referrer'.\n"
                 "3. Ensure the styling looks modern, sleek, and responsive.\n"
                 "4. Output ONLY the raw HTML code enclosed in a ```html code block."
             )
@@ -185,13 +244,11 @@ def _execute_frontend_specialist(
 
     # 2. Dynamic template fallback with exact heading and all matched assets
     if not html_content:
-
         cards_html = ""
         for a in assets:
             local_src = a.get("local_path") or a.get("url", "")
             cdn_url = a.get("url", "")
             data_uri = a.get("data_uri", "")
-            # Prioritize local file, fallback to embedded data URI or CDN URL
             fallback_target = data_uri if data_uri else cdn_url
             img_alt = a.get("alt_text", a.get("title", "Image"))
             img_title = a.get("title", "")
