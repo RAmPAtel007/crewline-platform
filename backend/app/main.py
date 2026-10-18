@@ -4,6 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.api.routes_tasks import router as tasks_router
+from app.api.routes_benchmarks import router as benchmarks_router
 from app.db.convex_client import convex_service
 
 # Configure root logger
@@ -31,6 +32,7 @@ app.add_middleware(
 
 # Attach API endpoints
 app.include_router(tasks_router)
+app.include_router(benchmarks_router)
 
 
 @app.get("/health", tags=["System"])

@@ -69,22 +69,85 @@ def coder_node(state: CrewlineState) -> CrewlineState:
     patch_error = None
 
     if settings.MOCK_LLM or not settings.GEMINI_API_KEY:
-        logger.warning("MOCK_LLM enabled or no GEMINI_API_KEY found. Generating mock patch for calculator.")
-        raw_response = """```diff
-diff --git a/calc.py b/calc.py
---- a/calc.py
-+++ b/calc.py
-@@ -17,6 +17,8 @@
- def divide(a: float, b: float) -> float:
-     \"\"\"
-     Divide a by b.
-     BUG: Currently multiplies instead of divides, and fails to handle b == 0!
-     \"\"\"
-+    if b == 0:
-+        raise ValueError("Cannot divide by zero")
--    return a * b
-+    return a / b
-```"""
+        logger.warning("MOCK_LLM enabled or no GEMINI_API_KEY found. Generating benchmark mock patch.")
+        files_keys_str = " ".join(files_map.keys()).lower()
+        if "auth_token.py" in files_keys_str:
+            raw_response = (
+                "```diff\n"
+                "diff --git a/auth_token.py b/auth_token.py\n"
+                "--- a/auth_token.py\n"
+                "+++ b/auth_token.py\n"
+                "@@ -20,3 +20,7 @@\n"
+                " \n"
+                "     # BUG: Expiration check is missing!\n"
+                "+    now = time.time() if current_time is None else current_time\n"
+                "+    if \"exp\" in payload and payload[\"exp\"] < now:\n"
+                "+        raise TokenExpiredError(\"Token has expired\")\n"
+                "     return payload\n"
+                "```"
+            )
+        elif "serializer.py" in files_keys_str:
+            raw_response = (
+                "```diff\n"
+                "diff --git a/serializer.py b/serializer.py\n"
+                "--- a/serializer.py\n"
+                "+++ b/serializer.py\n"
+                "@@ -13,3 +13,7 @@\n"
+                "     elif isinstance(data, list):\n"
+                "         return [to_json_safe(v) for v in data]\n"
+                "+    elif isinstance(data, datetime):\n"
+                "+        return data.isoformat()\n"
+                "+    elif isinstance(data, (set, frozenset)):\n"
+                "+        return [to_json_safe(v) for v in sorted(data, key=str)]\n"
+                "     return data\n"
+                "```"
+            )
+        elif "parser.py" in files_keys_str:
+            raw_response = (
+                "```diff\n"
+                "diff --git a/parser.py b/parser.py\n"
+                "--- a/parser.py\n"
+                "+++ b/parser.py\n"
+                "@@ -8,4 +8,4 @@\n"
+                "     BUG: Regex requires non-empty text (.+) instead of (.*), failing on empty link text!\n"
+                "     \"\"\"\n"
+                "-    pattern = r\"\\[(.+)\\]\\((https?://[^\\s\\)]+)\\)\"\n"
+                "+    pattern = r\"\\[(.*?)\\]\\((https?://[^\\s\\)]+)\\)\"\n"
+                "     return re.findall(pattern, text)\n"
+                "```"
+            )
+        elif "config_loader.py" in files_keys_str:
+            raw_response = (
+                "```diff\n"
+                "diff --git a/config_loader.py b/config_loader.py\n"
+                "--- a/config_loader.py\n"
+                "+++ b/config_loader.py\n"
+                "@@ -8,4 +8,6 @@\n"
+                "     Should raise ValueError('API_KEY is required') when missing instead!\n"
+                "     \"\"\"\n"
+                "-    key = os.getenv(\"APP_API_KEY\", \"default-dummy-key\")\n"
+                "+    key = os.getenv(\"APP_API_KEY\")\n"
+                "+    if not key:\n"
+                "+        raise ValueError(\"API_KEY is required\")\n"
+                "     return key\n"
+                "```"
+            )
+        else:
+            raw_response = (
+                "```diff\n"
+                "diff --git a/calc.py b/calc.py\n"
+                "--- a/calc.py\n"
+                "+++ b/calc.py\n"
+                "@@ -15,4 +15,6 @@\n"
+                "     Divide a by b.\n"
+                "     BUG: Currently multiplies instead of divides, and fails to handle b == 0!\n"
+                "     \"\"\"\n"
+                "+    if b == 0:\n"
+                "+        raise ValueError(\"Cannot divide by zero\")\n"
+                "-    return a * b\n"
+                "+    return a / b\n"
+                "```"
+            )
     else:
         try:
             llm = get_llm_client(state.get("model_name") or settings.CODER_MODEL)
