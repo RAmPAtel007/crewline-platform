@@ -107,6 +107,9 @@ def init_task_run(request: TaskRequest, task_id: Optional[str] = None) -> tuple[
         "approval_reason": None,
         "review_report": None,
         "error_message": None,
+        "subagents": None,
+        "subagent_artifacts": {},
+        "is_multi_agent": False,
     }
 
     initial_response = TaskResponse(
@@ -190,6 +193,7 @@ def run_task_pipeline(
             created_at=start_time,
             completed_at=completed_time if final_status != "WAITING_APPROVAL" else None,
             error_message=final_state.get("error_message"),
+            subagents=final_state.get("subagents"),
         )
 
         TASKS_DB[task_id] = response

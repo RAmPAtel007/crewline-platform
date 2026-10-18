@@ -54,7 +54,17 @@ export function LogTerminal({ steps, testOutput, errorMessage }: LogTerminalProp
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between">
                       <span className="font-semibold text-slate-200 capitalize">
-                        Step {step.stepNumber}: {step.nodeName} Node
+                        {step.nodeName.startsWith("subagent:") ? (
+                          <span className="flex items-center gap-1.5 text-blue-400 font-mono">
+                            🤖 Sub-Agent: {step.details?.name || step.nodeName.replace("subagent:", "")}
+                          </span>
+                        ) : step.nodeName === "supervisor" ? (
+                          <span className="flex items-center gap-1.5 text-purple-400 font-mono">
+                            🧠 Lead Supervisor (Task Decomposition)
+                          </span>
+                        ) : (
+                          `Step ${step.stepNumber}: ${step.nodeName} Node`
+                        )}
                       </span>
                       <span className="text-[10px] text-slate-500">
                         {new Date(step.timestamp).toLocaleTimeString([], {
@@ -65,7 +75,38 @@ export function LogTerminal({ steps, testOutput, errorMessage }: LogTerminalProp
                       </span>
                     </div>
                     {step.details && (
-                      <div className="mt-1 text-[11px] text-slate-400">
+                      <div className="mt-1 text-[11px] text-slate-400 space-y-1">
+                        {step.details.goal && (
+                          <div className="text-slate-300 bg-slate-800/60 p-2 rounded border border-slate-700/50">
+                            <span className="text-[10px] uppercase font-bold text-slate-400 block mb-0.5">Sub-Agent Mission</span>
+                            {step.details.goal}
+                          </div>
+                        )}
+                        {step.details.output && (
+                          <div className="text-emerald-300 font-mono text-[10.5px]">
+                            ✔ {step.details.output}
+                          </div>
+                        )}
+                        {step.details.artifacts && (
+                          <div className="mt-1 p-2 bg-blue-950/30 border border-blue-500/20 rounded text-[10.5px]">
+                            <span className="text-[10px] uppercase tracking-wider text-blue-400 font-bold block mb-1">
+                              📦 Artifact Handoff to Peer Agents
+                            </span>
+                            {step.details.artifacts.url && (
+                              <div className="truncate text-slate-300">
+                                Asset URL: <span className="text-blue-300 underline">{step.details.artifacts.url}</span>
+                              </div>
+                            )}
+                            {step.details.artifacts.title && (
+                              <div className="text-slate-300">Title: {step.details.artifacts.title}</div>
+                            )}
+                          </div>
+                        )}
+                        {step.details.plan_summary && (
+                          <div className="text-slate-300 whitespace-pre-wrap bg-slate-800/40 p-2 rounded">
+                            {step.details.plan_summary}
+                          </div>
+                        )}
                         {step.details.attempt && <span>Attempt #{step.details.attempt} &bull; </span>}
                         {step.details.patch_applied !== undefined && (
                           <span className={step.details.patch_applied ? "text-emerald-400" : "text-rose-400"}>

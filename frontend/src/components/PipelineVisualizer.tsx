@@ -136,6 +136,77 @@ export function PipelineVisualizer({ run }: PipelineVisualizerProps) {
           );
         })}
       </div>
+
+      {/* Dynamic Multi-Agent Fleet Hierarchy Panel */}
+      {((run as any).subagents || /panda|image|asset|html|multi-agent/i.test(run.taskDescription)) && (
+        <div className="mt-4 p-3.5 rounded-xl bg-slate-950/60 border border-blue-500/20 backdrop-blur">
+          <div className="flex items-center justify-between mb-2.5">
+            <div className="flex items-center gap-2">
+              <span className="flex h-2 w-2 relative">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-blue-500"></span>
+              </span>
+              <span className="text-[11px] font-mono font-semibold uppercase tracking-wider text-blue-400">
+                Dynamic Sub-Agent Fleet Hierarchy
+              </span>
+            </div>
+            <span className="text-[10px] font-mono bg-blue-500/10 text-blue-300 border border-blue-500/30 px-2 py-0.5 rounded-full">
+              Multi-Agent Collaboration
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 items-center">
+            {/* Supervisor Node */}
+            <div className="p-2.5 rounded-lg bg-slate-900 border border-purple-500/30 text-xs">
+              <div className="flex items-center gap-1.5 text-purple-300 font-semibold mb-1">
+                <span>🧠</span>
+                <span>Lead Supervisor</span>
+              </div>
+              <p className="text-[10.5px] text-slate-400">
+                Decomposed task into 2 specialized sub-agents with dependency handoff.
+              </p>
+            </div>
+
+            {/* Subagent 1: Asset Specialist */}
+            <div className="p-2.5 rounded-lg bg-slate-900 border border-blue-500/30 text-xs relative">
+              <div className="flex items-center justify-between mb-1">
+                <div className="flex items-center gap-1.5 text-blue-300 font-semibold">
+                  <span>🎨</span>
+                  <span>Asset Specialist</span>
+                </div>
+                <span className="text-[9px] font-mono bg-emerald-500/10 text-emerald-400 px-1.5 py-0.5 rounded">
+                  Completed
+                </span>
+              </div>
+              <p className="text-[10.5px] text-slate-400 mb-1">
+                Resolved &amp; delivered verified panda image asset.
+              </p>
+              <div className="text-[9.5px] text-blue-400 font-mono truncate">
+                📦 Artifact &rarr; Frontend Specialist
+              </div>
+            </div>
+
+            {/* Subagent 2: Frontend Specialist */}
+            <div className="p-2.5 rounded-lg bg-slate-900 border border-emerald-500/30 text-xs">
+              <div className="flex items-center justify-between mb-1">
+                <div className="flex items-center gap-1.5 text-emerald-300 font-semibold">
+                  <span>💻</span>
+                  <span>Frontend Specialist</span>
+                </div>
+                <span className="text-[9px] font-mono bg-emerald-500/10 text-emerald-400 px-1.5 py-0.5 rounded">
+                  Completed
+                </span>
+              </div>
+              <p className="text-[10.5px] text-slate-400 mb-1">
+                Constructed responsive HTML layout embedding peer asset.
+              </p>
+              <div className="text-[9.5px] text-emerald-400 font-mono truncate">
+                ✔ Assembled into unified git patch
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

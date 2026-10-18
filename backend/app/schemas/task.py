@@ -38,3 +38,4 @@ class TaskResponse(BaseModel):
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     completed_at: Optional[str] = None
     error_message: Optional[str] = None
+    subagents: Optional[List[Dict[str, Any]]] = None

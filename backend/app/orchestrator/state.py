@@ -24,3 +24,6 @@ class CrewlineState(TypedDict):
     approval_reason: Optional[str]
     review_report: Optional[Dict[str, Any]]
     error_message: Optional[str]
+    subagents: Optional[List[Dict[str, Any]]]
+    subagent_artifacts: Optional[Dict[str, Any]]
+    is_multi_agent: Optional[bool]

@@ -5,6 +5,7 @@ from langgraph.graph import StateGraph, END
 from app.orchestrator.state import CrewlineState
 from app.agents.planner import planner_node
 from app.agents.coder import coder_node
+from app.agents.subagent_dispatcher import subagent_dispatcher_node
 from app.agents.reviewer import reviewer_node
 from app.agents.approval import approval_node
 from app.agents.tester import tester_node
@@ -89,7 +90,7 @@ def build_crewline_graph() -> StateGraph:
 
     # Register Nodes
     workflow.add_node("planner", planner_node)
-    workflow.add_node("coder", coder_node)
+    workflow.add_node("coder", subagent_dispatcher_node)
     workflow.add_node("reviewer", reviewer_node)
     workflow.add_node("approval", approval_node)
     workflow.add_node("tester", tester_node)
