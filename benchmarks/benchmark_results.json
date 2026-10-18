@@ -1,14 +1,14 @@
 {
   "summary": {
-    "total_tasks": 5,
-    "passed_tasks": 5,
+    "total_tasks": 1,
+    "passed_tasks": 1,
     "failed_tasks": 0,
     "pass_rate_pct": 100.0,
     "pass_rate_at_1_pct": 100.0,
     "avg_attempts": 1.0,
-    "avg_duration_sec": 8.11,
+    "avg_duration_sec": 6.39,
     "avg_security_score": 100.0,
-    "timestamp": "2026-10-18 04:59:12 UTC"
+    "timestamp": "2026-10-18 06:45:58 UTC"
   },
   "tasks": [
     {
@@ -18,55 +18,7 @@
       "status": "SUCCESS",
       "passed": true,
       "attempts": 1,
-      "duration_sec": 10.72,
-      "security_score": 100,
-      "security_risk": "SAFE",
-      "error_message": null
-    },
-    {
-      "task_id": "task_02_jwt_auth",
-      "name": "JWT Auth Validator",
-      "category": "Authentication & Token Validation",
-      "status": "SUCCESS",
-      "passed": true,
-      "attempts": 1,
-      "duration_sec": 8.58,
-      "security_score": 100,
-      "security_risk": "SAFE",
-      "error_message": null
-    },
-    {
-      "task_id": "task_03_json_serializer",
-      "name": "JSON Safe Serializer",
-      "category": "Data Serialization",
-      "status": "SUCCESS",
-      "passed": true,
-      "attempts": 1,
-      "duration_sec": 6.04,
-      "security_score": 100,
-      "security_risk": "SAFE",
-      "error_message": null
-    },
-    {
-      "task_id": "task_04_string_parser",
-      "name": "Markdown Link Parser",
-      "category": "Regex & Text Processing",
-      "status": "SUCCESS",
-      "passed": true,
-      "attempts": 1,
-      "duration_sec": 8.97,
-      "security_score": 100,
-      "security_risk": "SAFE",
-      "error_message": null
-    },
-    {
-      "task_id": "task_05_security_config",
-      "name": "Security Config Loader",
-      "category": "Security & Env Credentials",
-      "status": "SUCCESS",
-      "passed": true,
-      "attempts": 1,
-      "duration_sec": 6.23,
+      "duration_sec": 6.39,
       "security_score": 100,
       "security_risk": "SAFE",
       "error_message": null

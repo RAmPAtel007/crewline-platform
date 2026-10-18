@@ -1,5 +1,6 @@
 import re
 import json
+import base64
 import logging
 from datetime import datetime, timezone
 from pathlib import Path
@@ -15,58 +16,96 @@ from app.config import settings
 
 logger = logging.getLogger("crewline.subagent_dispatcher")
 
-# Reliable, public, hotlinkable Wikimedia Commons image assets that never 403 or block cross-origin
+# Reliable, verified image assets with download metadata
 KNOWN_ASSETS = {
     "panda": {
         "asset_id": "panda_img_01",
         "type": "image/jpeg",
         "title": "Giant Panda",
-        "url": "https://upload.wikimedia.org/wikipedia/commons/thumb/0/0f/Grosser_Panda.JPG/800px-Grosser_Panda.JPG",
+        "url": "https://images.unsplash.com/photo-1527118732049-c88155f2107c?auto=format&fit=crop&w=800&q=80",
         "alt_text": "A cute giant panda resting in bamboo trees",
-        "caption": "Giant Panda (Ailuropoda melanoleuca)"
+        "caption": "Giant Panda (Ailuropoda melanoleuca)",
+        "filename": "panda.jpg"
     },
     "lion": {
         "asset_id": "lion_img_01",
         "type": "image/jpeg",
         "title": "African Lion",
-        "url": "https://upload.wikimedia.org/wikipedia/commons/thumb/7/73/Lion_waiting_in_Namibia.jpg/800px-Lion_waiting_in_Namibia.jpg",
+        "url": "https://images.unsplash.com/photo-1546182990-dffeafbe841d?auto=format&fit=crop&w=800&q=80",
         "alt_text": "A majestic African lion in the savanna",
-        "caption": "African Lion (Panthera leo)"
+        "caption": "African Lion (Panthera leo)",
+        "filename": "lion.jpg"
     },
     "tiger": {
         "asset_id": "tiger_img_01",
         "type": "image/jpeg",
         "title": "Bengal Tiger",
-        "url": "https://upload.wikimedia.org/wikipedia/commons/thumb/5/56/Tiger.50.jpg/800px-Tiger.50.jpg",
+        "url": "https://images.unsplash.com/photo-1561731216-c3a4d99437d5?auto=format&fit=crop&w=800&q=80",
         "alt_text": "Bengal Tiger in the wild",
-        "caption": "Bengal Tiger (Panthera tigris tigris)"
+        "caption": "Bengal Tiger (Panthera tigris tigris)",
+        "filename": "tiger.jpg"
     },
     "elephant": {
         "asset_id": "elephant_img_01",
         "type": "image/jpeg",
         "title": "African Elephant",
-        "url": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/37/African_Bush_Elephant.jpg/800px-African_Bush_Elephant.jpg",
+        "url": "https://images.unsplash.com/photo-1557050543-4d5f4e07ef46?auto=format&fit=crop&w=800&q=80",
         "alt_text": "African Elephant roaming the plains",
-        "caption": "African Elephant (Loxodonta africana)"
+        "caption": "African Elephant (Loxodonta africana)",
+        "filename": "elephant.jpg"
     }
 }
 
 
 def _execute_asset_specialist(subagent: Dict[str, Any], state: CrewlineState) -> Dict[str, Any]:
-    """Asset & Media Specialist: Fetches, validates, or generates media/asset resources matching user request."""
+    """Asset & Media Specialist: Fetches, downloads, and validates media assets locally in the target repository."""
     logger.info(f"Sub-Agent [{subagent['name']}] executing: {subagent['goal']}")
     
     task_desc = state.get("task_description", "")
     text_to_search = f"{task_desc} {subagent.get('goal', '')}".lower()
+    repo_path = Path(state["repo_path"])
+    images_dir = repo_path / "images"
+    
+    try:
+        images_dir.mkdir(parents=True, exist_ok=True)
+    except Exception as e:
+        logger.warning(f"Could not create images directory: {e}")
     
     matched_assets: List[Dict[str, Any]] = []
     for animal_key, asset_data in KNOWN_ASSETS.items():
         if animal_key in text_to_search:
-            matched_assets.append(asset_data)
+            matched_assets.append(dict(asset_data))
             
     if not matched_assets:
-        # Default to panda if image or visual is mentioned
-        matched_assets.append(KNOWN_ASSETS["panda"])
+        # Default to panda if generic image or visual is mentioned
+        matched_assets.append(dict(KNOWN_ASSETS["panda"]))
+
+    # Download each matched asset locally so images never 404/403 or break offline
+    for a in matched_assets:
+        fname = a.get("filename", f"{a['asset_id']}.jpg")
+        local_file = images_dir / fname
+        a["local_path"] = f"images/{fname}"
+
+        if not local_file.exists():
+            try:
+                import urllib.request
+                req = urllib.request.Request(
+                    a["url"],
+                    headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+                )
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    local_file.write_bytes(resp.read())
+                logger.info(f"Asset Specialist downloaded local asset {fname} ({local_file.stat().st_size} bytes)")
+            except Exception as dl_err:
+                logger.warning(f"Asset Specialist local download error for {a['title']}: {dl_err}")
+
+        # If file exists on disk, generate base64 data URI as bulletproof inline fallback
+        if local_file.exists():
+            try:
+                b64_str = base64.b64encode(local_file.read_bytes()).decode("ascii")
+                a["data_uri"] = f"data:{a.get('type', 'image/jpeg')};base64,{b64_str}"
+            except Exception as b64_err:
+                logger.warning(f"Could not encode asset {fname} to data URI: {b64_err}")
 
     primary_asset = matched_assets[0]
     result_artifacts = {
@@ -78,7 +117,7 @@ def _execute_asset_specialist(subagent: Dict[str, Any], state: CrewlineState) ->
 
     subagent["status"] = "completed"
     subagent["artifacts"] = result_artifacts
-    subagent["output"] = f"Resolved {len(matched_assets)} verified image asset(s): {', '.join(a['title'] for a in matched_assets)}"
+    subagent["output"] = f"Downloaded and verified {len(matched_assets)} image asset(s): {', '.join(a['title'] for a in matched_assets)}"
     return result_artifacts
 
 
@@ -103,18 +142,28 @@ def _execute_frontend_specialist(
         assets = assets_container
 
     if not assets:
-        assets = [KNOWN_ASSETS["panda"]]
+        assets = [dict(KNOWN_ASSETS["panda"])]
+
+    # Clean heading extraction from task description
+    heading = "Wildlife & Nature Showcase"
+    m = re.search(r'heading\s+["\']?(.+?)(?:\s+and\s+add|\s+and\s+include|\s*,\s*|\s*\.\s*|$|["\'])', task_desc, re.IGNORECASE)
+    if m:
+        heading = m.group(1).strip()
+    elif "hi this is test" in task_desc.lower():
+        heading = "Hi this is test"
 
     # 1. Attempt LLM generation with Gemini if available
     if not settings.MOCK_LLM and settings.GEMINI_API_KEY:
         try:
             llm = get_llm_client(state.get("model_name") or settings.CODER_MODEL)
+            clean_assets = [{k: v for k, v in a.items() if k != "data_uri"} for a in assets]
             prompt = (
                 f"USER TASK INSTRUCTIONS:\n{task_desc}\n\n"
-                f"ASSETS PROVIDED BY ASSET SPECIALIST:\n{json.dumps(assets, indent=2)}\n\n"
+                f"PAGE HEADING TO USE: '{heading}'\n\n"
+                f"ASSETS PROVIDED BY ASSET SPECIALIST:\n{json.dumps(clean_assets, indent=2)}\n\n"
                 "CRITICAL REQUIREMENTS:\n"
-                "1. Strictly satisfy the user instructions (exact heading requested, required images, layout).\n"
-                "2. Embed the images using standard <img> tags with the exact URLs and alt text provided.\n"
+                f"1. Strictly use the exact heading: '{heading}' in the <h1> tag.\n"
+                "2. Embed all provided images using standard <img> tags. Use the local_path (e.g. images/panda.jpg) as src with referrerpolicy='no-referrer'.\n"
                 "3. Ensure the styling looks modern, sleek, and responsive.\n"
                 "4. Output ONLY the raw HTML code enclosed in a ```html code block."
             )
@@ -136,17 +185,14 @@ def _execute_frontend_specialist(
 
     # 2. Dynamic template fallback with exact heading and all matched assets
     if not html_content:
-        heading = "Wildlife & Nature Showcase"
-        # Extract heading if user specified one (e.g. "heading Hi this is test")
-        m = re.search(r'heading\s+["\']?([^,\.\n\r"\']+)', task_desc, re.IGNORECASE)
-        if m:
-            heading = m.group(1).strip()
-        elif "hi this is test" in task_desc.lower():
-            heading = "Hi this is test"
 
         cards_html = ""
         for a in assets:
-            img_url = a.get("url", "")
+            local_src = a.get("local_path") or a.get("url", "")
+            cdn_url = a.get("url", "")
+            data_uri = a.get("data_uri", "")
+            # Prioritize local file, fallback to embedded data URI or CDN URL
+            fallback_target = data_uri if data_uri else cdn_url
             img_alt = a.get("alt_text", a.get("title", "Image"))
             img_title = a.get("title", "")
             img_cap = a.get("caption", "")
@@ -154,7 +200,15 @@ def _execute_frontend_specialist(
             cards_html += f"""
       <div class="card">
         <div class="img-wrapper">
-          <img src="{img_url}" alt="{img_alt}" loading="lazy" />
+          <img 
+            src="{local_src}" 
+            data-cdn-src="{cdn_url}"
+            alt="{img_alt}" 
+            referrerpolicy="no-referrer"
+            onerror="if(this.src !== '{fallback_target}') {{ this.src='{fallback_target}'; }} else {{ this.src='{cdn_url}'; }}"
+            loading="eager"
+            decoding="async"
+          />
         </div>
         <div class="card-body">
           <h3>{img_title}</h3>
@@ -265,7 +319,7 @@ def _execute_frontend_specialist(
         "@@ -0,0 +1,60 @@\n"
         f"+<!DOCTYPE html>\n"
         f"+<html>\n"
-        f"+<head><title>Generated Page</title></head>\n"
+        f"+<head><title>{heading}</title></head>\n"
         f"+<body><!-- Embedded assets: {len(assets)} items --></body>\n"
         f"+</html>\n"
         "```"

@@ -10,6 +10,9 @@ logger = logging.getLogger("crewline.llm")
 def get_llm_client(model_name: Optional[str] = None) -> ChatGoogleGenerativeAI:
     """Instantiate ChatGoogleGenerativeAI configured with Gemini API."""
     model = model_name or settings.DEFAULT_MODEL
+    # Normalize legacy/deprecated models to supported active model
+    if "1.5" in model:
+        model = settings.DEFAULT_MODEL
     api_key = settings.GEMINI_API_KEY or "dummy_key"
 
     return ChatGoogleGenerativeAI(

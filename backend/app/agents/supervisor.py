@@ -61,22 +61,27 @@ def supervisor_node(state: CrewlineState) -> CrewlineState:
     subagents: List[Dict[str, Any]] = []
 
     task_lower = task_desc.lower()
-    multi_agent_triggers = ["panda", "image", "asset", "html", "web page", "frontend and backend", "multi-agent", "collaborat"]
+    multi_agent_triggers = [
+        "panda", "lion", "tiger", "elephant", "animal", "image", "asset", "picture", 
+        "photo", "html", "web page", "frontend and backend", "multi-agent", "collaborat"
+    ]
 
-    if settings.MOCK_LLM or not settings.GEMINI_API_KEY:
-        if any(trigger in task_lower for trigger in multi_agent_triggers):
-            is_multi_agent = True
-            plan_summary = (
+    def _build_default_fleet():
+        matched_animals = [a for a in ["panda", "lion", "tiger", "elephant"] if a in task_lower]
+        asset_desc = f" ({', '.join(matched_animals)})" if matched_animals else ""
+        return (
+            True,
+            (
                 "Multi-Agent Dynamic Execution Plan:\n"
-                "1. [Asset & Media Specialist] fetches and validates high-resolution image asset.\n"
-                "2. [Frontend UI Specialist] receives asset reference and constructs styled HTML interface."
-            )
-            subagents = [
+                f"1. [Asset & Media Specialist] fetches and downloads high-resolution verified image assets{asset_desc}.\n"
+                "2. [Frontend UI Specialist] receives asset artifacts and constructs styled responsive HTML interface."
+            ),
+            [
                 {
                     "id": "agent_asset",
                     "name": "Asset & Media Specialist",
                     "role": "asset_specialist",
-                    "goal": "Search, fetch, or generate the required image asset and metadata (e.g. panda image).",
+                    "goal": f"Search, fetch, and download verified local image assets{asset_desc}.",
                     "depends_on": [],
                     "status": "pending",
                     "output": None,
@@ -86,17 +91,20 @@ def supervisor_node(state: CrewlineState) -> CrewlineState:
                     "id": "agent_frontend",
                     "name": "Frontend UI Specialist",
                     "role": "frontend_specialist",
-                    "goal": "Build an HTML presentation page embedding the asset provided by Asset Specialist.",
+                    "goal": "Build an HTML presentation page embedding the assets provided by Asset Specialist.",
                     "depends_on": ["agent_asset"],
                     "status": "pending",
                     "output": None,
                     "artifacts": {}
                 }
             ]
-        else:
-            is_multi_agent = False
-            plan_summary = f"Single-Agent Targeted Execution: Focus on direct implementation for: {task_desc}"
-            subagents = [
+        )
+
+    def _build_single_fleet():
+        return (
+            False,
+            f"Single-Agent Targeted Execution: Focus on direct implementation for: {task_desc}",
+            [
                 {
                     "id": "agent_code",
                     "name": "Code Implementation Specialist",
@@ -108,6 +116,13 @@ def supervisor_node(state: CrewlineState) -> CrewlineState:
                     "artifacts": {}
                 }
             ]
+        )
+
+    if settings.MOCK_LLM or not settings.GEMINI_API_KEY:
+        if any(trigger in task_lower for trigger in multi_agent_triggers):
+            is_multi_agent, plan_summary, subagents = _build_default_fleet()
+        else:
+            is_multi_agent, plan_summary, subagents = _build_single_fleet()
     else:
         # Query Gemini for decomposition
         try:
@@ -150,20 +165,10 @@ def supervisor_node(state: CrewlineState) -> CrewlineState:
                 })
         except Exception as e:
             logger.warning(f"Supervisor LLM decomposition fallback to heuristic: {e}")
-            is_multi_agent = False
-            plan_summary = f"Targeted Implementation: {task_desc}"
-            subagents = [
-                {
-                    "id": "agent_code",
-                    "name": "Code Implementation Specialist",
-                    "role": "code_specialist",
-                    "goal": task_desc,
-                    "depends_on": [],
-                    "status": "pending",
-                    "output": None,
-                    "artifacts": {}
-                }
-            ]
+            if any(trigger in task_lower for trigger in multi_agent_triggers):
+                is_multi_agent, plan_summary, subagents = _build_default_fleet()
+            else:
+                is_multi_agent, plan_summary, subagents = _build_single_fleet()
 
     # Populate state
     state["plan"] = plan_summary
