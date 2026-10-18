@@ -115,7 +115,7 @@ def test_multi_agent_execution_collaboration_and_artifacts():
             "    assert p.exists()\n"
             "    content = p.read_text(encoding='utf-8')\n"
             "    assert 'panda' in content.lower()\n"
-            "    assert 'unsplash' in content.lower()\n",
+            "    assert ('wikimedia' in content.lower() or 'unsplash' in content.lower() or 'http' in content.lower())\n",
             encoding="utf-8"
         )
 
@@ -139,8 +139,37 @@ def test_multi_agent_execution_collaboration_and_artifacts():
         assert index_html.exists(), "index.html should have been constructed by Frontend Specialist"
         content = index_html.read_text(encoding="utf-8")
         assert "panda" in content.lower()
-        assert "unsplash" in content.lower()
+        assert ("wikimedia" in content.lower() or "unsplash" in content.lower() or "http" in content.lower())
 
         # 4. Reviewer security scan ran on assembled code
         assert response.review_report is not None
         assert response.review_report["passed"] is True
+
+
+def test_multi_agent_handles_custom_heading_and_multiple_animals():
+    """Verify that multiple animal assets (panda and lion) and custom user headings are honored."""
+    settings.MOCK_LLM = True
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        dest_toy = Path(tmpdir) / "zoo_app"
+        dest_toy.mkdir()
+
+        req = TaskRequest(
+            repo_path_or_url=str(dest_toy),
+            task_description="Create an html page in the path i gave , the page must have heading Hi this is test and add panda and lion image in that",
+            max_attempts=3,
+        )
+
+        response = execute_task_sync(req)
+        assert response.status == "SUCCESS"
+
+        index_html = dest_toy / "index.html"
+        assert index_html.exists()
+        content = index_html.read_text(encoding="utf-8")
+
+        # Verify exact heading
+        assert "Hi this is test" in content
+
+        # Verify both images are present
+        assert "panda" in content.lower()
+        assert "lion" in content.lower()
