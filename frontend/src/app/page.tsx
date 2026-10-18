@@ -111,8 +111,10 @@ export default function DashboardPage() {
       <TaskModal
         isOpen={isTaskModalOpen}
         onClose={() => setIsTaskModalOpen(false)}
-        onTaskStarted={() => {
-          // Convex will update automatically via real-time subscription!
+        onTaskStarted={(runId) => {
+          if (runId) {
+            setSelectedRunId(runId);
+          }
         }}
       />
     </div>

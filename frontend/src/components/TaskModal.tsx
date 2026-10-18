@@ -6,7 +6,7 @@ import { X, Play, FolderCode, Sparkles, Cpu, AlertCircle } from "lucide-react";
 interface TaskModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onTaskStarted: () => void;
+  onTaskStarted: (runId?: string) => void;
 }
 
 export function TaskModal({ isOpen, onClose, onTaskStarted }: TaskModalProps) {
@@ -37,6 +37,7 @@ export function TaskModal({ isOpen, onClose, onTaskStarted }: TaskModalProps) {
           task_description: taskDescription,
           target_type: targetType,
           max_attempts: Number(maxAttempts),
+          background: true,
         }),
       });
 
@@ -45,7 +46,8 @@ export function TaskModal({ isOpen, onClose, onTaskStarted }: TaskModalProps) {
         throw new Error(errData.detail || "Failed to start autonomous task.");
       }
 
-      onTaskStarted();
+      const data = await res.json();
+      onTaskStarted(data.convex_run_id);
       onClose();
     } catch (err: any) {
       setErrorMessage(err.message || "An unexpected error occurred.");

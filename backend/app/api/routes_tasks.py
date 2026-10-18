@@ -3,7 +3,7 @@ from typing import List
 from fastapi import APIRouter, HTTPException, BackgroundTasks
 
 from app.schemas.task import TaskRequest, TaskResponse
-from app.orchestrator.runner import execute_task_sync, resume_task_after_approval, TASKS_DB
+from app.orchestrator.runner import execute_task_sync, execute_task_async, resume_task_after_approval, TASKS_DB
 from app.db.convex_client import convex_service
 
 logger = logging.getLogger("crewline.api.tasks")
@@ -11,13 +11,21 @@ router = APIRouter(prefix="/api/tasks", tags=["Tasks"])
 
 
 @router.post("", response_model=TaskResponse)
-def create_task(request: TaskRequest):
+def create_task(
+    request: TaskRequest,
+    background_tasks: BackgroundTasks,
+    sync: bool = False,
+):
     """
     Trigger an autonomous software engineering task run.
     Executes the LangGraph Coder -> Tester loop and syncs real-time with Convex.
+    Runs asynchronously in the background by default unless sync=True or request.background=False.
     """
     try:
-        response = execute_task_sync(request)
+        if sync or not request.background:
+            response = execute_task_sync(request)
+        else:
+            response = execute_task_async(request, background_tasks)
         return response
     except Exception as e:
         logger.error(f"Error executing task: {e}")
@@ -25,10 +33,18 @@ def create_task(request: TaskRequest):
 
 
 @router.post("/{task_id}/approve", response_model=TaskResponse)
-def approve_task(task_id: str):
+def approve_task(
+    task_id: str,
+    background_tasks: BackgroundTasks,
+    sync: bool = False,
+):
     """Approve a paused high-risk task and resume execution to apply and test."""
     try:
-        response = resume_task_after_approval(task_id, approved=True)
+        response = resume_task_after_approval(
+            task_id,
+            approved=True,
+            background_tasks=None if sync else background_tasks,
+        )
         return response
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))

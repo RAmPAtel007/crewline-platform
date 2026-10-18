@@ -17,6 +17,7 @@ class TaskRequest(BaseModel):
     target_type: str = Field(default="software", description="'software' for Docker/pytest or 'esp32' for embedded firmware")
     max_attempts: int = Field(default=3, ge=1, le=10, description="Max retry attempts for the coder-tester loop")
     model_name: Optional[str] = Field(default=None, description="Gemini model identifier (e.g. gemini-2.0-flash)")
+    background: bool = Field(default=True, description="Whether to execute the task asynchronously in the background")
 
 
 class TaskResponse(BaseModel):

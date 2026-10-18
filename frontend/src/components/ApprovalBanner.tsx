@@ -20,8 +20,10 @@ export function ApprovalBanner({ run }: ApprovalBannerProps) {
     setLoadingAction(action);
     setActionError(null);
 
+    const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || "http://127.0.0.1:8000";
+
     try {
-      const response = await fetch(`http://localhost:8000/api/tasks/${run._id}/${action}`, {
+      const response = await fetch(`${backendUrl}/api/tasks/${run._id}/${action}`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

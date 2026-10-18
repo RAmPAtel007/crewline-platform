@@ -19,8 +19,8 @@ def test_health_endpoint():
     assert "version" in data
 
 
-def test_create_and_fetch_task():
-    """Verify creating a task through FastAPI executes the loop and returns task details."""
+def test_create_and_fetch_task_sync():
+    """Verify creating a task synchronously through FastAPI with sync=true."""
     settings.MOCK_LLM = True
 
     source_toy = Path(__file__).resolve().parent.parent.parent / "toy_repos" / "math_calculator"
@@ -36,8 +36,8 @@ def test_create_and_fetch_task():
             "max_attempts": 3,
         }
 
-        # 1. POST /api/tasks
-        res = client.post("/api/tasks", json=payload)
+        # 1. POST /api/tasks?sync=true
+        res = client.post("/api/tasks?sync=true", json=payload)
         assert res.status_code == 200
         task_data = res.json()
 
@@ -58,3 +58,38 @@ def test_create_and_fetch_task():
         assert res_list.status_code == 200
         all_tasks = res_list.json()
         assert any(t["task_id"] == task_id for t in all_tasks)
+
+
+def test_create_task_async_execution():
+    """Verify creating an async task returns RUNNING immediately and finishes in background."""
+    settings.MOCK_LLM = True
+
+    source_toy = Path(__file__).resolve().parent.parent.parent / "toy_repos" / "math_calculator"
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        dest_toy = Path(tmpdir) / "math_calculator"
+        shutil.copytree(source_toy, dest_toy)
+
+        payload = {
+            "repo_path_or_url": str(dest_toy),
+            "task_description": "Fix divide in calc.py so that it divides a by b",
+            "target_type": "software",
+            "max_attempts": 3,
+            "background": True,
+        }
+
+        # 1. POST /api/tasks (Async by default)
+        res = client.post("/api/tasks", json=payload)
+        assert res.status_code == 200
+        task_data = res.json()
+
+        assert task_data["status"] == "RUNNING"
+        assert "task_id" in task_data
+        task_id = task_data["task_id"]
+
+        # 2. GET /api/tasks/{task_id} (Background task finished upon client response completion)
+        res_get = client.get(f"/api/tasks/{task_id}")
+        assert res_get.status_code == 200
+        assert res_get.json()["task_id"] == task_id
+        assert res_get.json()["status"] == "SUCCESS"
+        assert res_get.json()["attempts"] == 1
