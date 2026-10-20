@@ -31,6 +31,15 @@ def approval_node(state: CrewlineState) -> CrewlineState:
         needs_approval = True
         reason = f"Security Alert: {top_issue}"
 
+    # Check if remote push is commanded in task description
+    desc_lower = task_desc.lower()
+    push_requested = any(k in desc_lower for k in [
+        "push", "git push", "commit and push", "open pr", "pull request", "publish to github", "push this code", "push the code"
+    ])
+    if not needs_approval and push_requested:
+        needs_approval = True
+        reason = "Ready to push verified code to remote repository. Choose whether to push to 'main' branch or specify a custom branch name."
+
     if needs_approval:
         logger.warning(f"Task {state['task_id']} requires human approval: {reason}")
         state["status"] = "WAITING_APPROVAL"

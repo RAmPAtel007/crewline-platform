@@ -4,11 +4,10 @@ import { Activity, Cpu, Plus, Sparkles, Terminal, Github } from "lucide-react";
 
 interface NavbarProps {
   onOpenNewTask: () => void;
-  onOpenGitModal?: () => void;
   totalRuns: number;
 }
 
-export function Navbar({ onOpenNewTask, onOpenGitModal, totalRuns }: NavbarProps) {
+export function Navbar({ onOpenNewTask, totalRuns }: NavbarProps) {
   return (
     <header className="h-16 border-b border-slate-800/80 bg-slate-950/80 backdrop-blur-md px-6 flex items-center justify-between sticky top-0 z-40">
       {/* Brand & Logo */}
@@ -42,19 +41,6 @@ export function Navbar({ onOpenNewTask, onOpenGitModal, totalRuns }: NavbarProps
           <Activity className="w-3.5 h-3.5 text-blue-400" />
           <span>{totalRuns} Total Run{totalRuns === 1 ? "" : "s"}</span>
         </div>
-
-        {/* Git Remote / GitHub Sync Button */}
-        {onOpenGitModal && (
-          <button
-            onClick={onOpenGitModal}
-            id="btn-git-manager"
-            className="flex items-center gap-2 px-3 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-200 text-xs font-semibold shadow-sm transition-all cursor-pointer"
-            title="Git & GitHub Remote Manager"
-          >
-            <Github className="w-4 h-4 text-indigo-400" />
-            <span className="hidden sm:inline">GitHub Sync</span>
-          </button>
-        )}
 
         {/* Launch Task Button */}
         <button

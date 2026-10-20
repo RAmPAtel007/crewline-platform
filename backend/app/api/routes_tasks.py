@@ -1,5 +1,5 @@
 import logging
-from typing import List
+from typing import List, Optional
 from fastapi import APIRouter, HTTPException, BackgroundTasks
 
 from app.schemas.task import TaskRequest, TaskResponse
@@ -28,22 +28,31 @@ def create_task(
             response = execute_task_async(request, background_tasks)
         return response
     except Exception as e:
-        logger.error(f"Error executing task: {e}")
+        logger.error(f"Error executing task: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
+
+
+from pydantic import BaseModel
+
+class ApproveRequest(BaseModel):
+    branch_name: Optional[str] = None
 
 
 @router.post("/{task_id}/approve", response_model=TaskResponse)
 def approve_task(
     task_id: str,
     background_tasks: BackgroundTasks,
+    payload: Optional[ApproveRequest] = None,
     sync: bool = False,
 ):
-    """Approve a paused high-risk task and resume execution to apply and test."""
+    """Approve a paused high-risk task and resume execution to apply, test, and push."""
     try:
+        chosen_branch = payload.branch_name if payload else None
         response = resume_task_after_approval(
             task_id,
             approved=True,
             background_tasks=None if sync else background_tasks,
+            chosen_branch=chosen_branch,
         )
         return response
     except ValueError as e:

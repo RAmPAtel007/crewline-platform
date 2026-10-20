@@ -1,8 +1,9 @@
+import re
 import sys
 import uuid
 import logging
 from datetime import datetime, timezone
-from typing import Dict, Optional
+from typing import Dict, Optional, Any
 from rich.console import Console
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -19,7 +20,22 @@ from app.db.convex_client import convex_service
 from app.config import settings
 
 logger = logging.getLogger("crewline.runner")
-console = Console(force_terminal=True)
+console = Console(force_terminal=False)
+
+def safe_print(*args, **kwargs):
+    try:
+        console.print(*args, **kwargs)
+    except Exception:
+        try:
+            print(*(str(a) for a in args))
+        except Exception:
+            pass
+
+def safe_rule(*args, **kwargs):
+    try:
+        console.rule(*args, **kwargs)
+    except Exception:
+        pass
 
 # In-memory registry of active/recent runs
 TASKS_DB: Dict[str, TaskResponse] = {}
@@ -31,11 +47,21 @@ def init_task_run(request: TaskRequest, task_id: Optional[str] = None) -> tuple[
     task_id = task_id or f"task-{uuid.uuid4().hex[:8]}"
     start_time = datetime.now(timezone.utc).isoformat()
 
-    console.rule(f"[bold cyan]🚀 Starting Crewline Task: {task_id}[/bold cyan]")
-    console.print(f"[bold]Target Repository:[/bold] {request.repo_path_or_url}")
-    console.print(f"[bold]Task Prompt:[/bold] {request.task_description}")
-    console.print(f"[bold]Target Type:[/bold] {request.target_type}")
-    console.print(f"[bold]Max Attempts:[/bold] {request.max_attempts}")
+    # Clean and normalize repo path or URL
+    cleaned_repo = str(request.repo_path_or_url or "").strip().strip('"').strip("'")
+    if cleaned_repo and not cleaned_repo.startswith("http://") and not cleaned_repo.startswith("https://") and not cleaned_repo.startswith("git@"):
+        from pathlib import Path
+        try:
+            cleaned_repo = str(Path(cleaned_repo).resolve())
+        except Exception:
+            pass
+    request.repo_path_or_url = cleaned_repo
+
+    safe_rule(f"[bold cyan]🚀 Starting Crewline Task: {task_id}[/bold cyan]")
+    safe_print(f"[bold]Target Repository:[/bold] {request.repo_path_or_url}")
+    safe_print(f"[bold]Task Prompt:[/bold] {request.task_description}")
+    safe_print(f"[bold]Target Type:[/bold] {request.target_type}")
+    safe_print(f"[bold]Max Attempts:[/bold] {request.max_attempts}")
 
     # 1. Initialize Run in Convex Database
     convex_run_id = convex_service.create_run(
@@ -47,11 +73,40 @@ def init_task_run(request: TaskRequest, task_id: Optional[str] = None) -> tuple[
     )
 
     if convex_run_id:
-        console.print(f"[bold green]✔ Synced with Convex Cloud Run ID:[/bold green] {convex_run_id}")
+        safe_print(f"[bold green]✔ Synced with Convex Cloud Run ID:[/bold green] {convex_run_id}")
 
     # 2. Initialize Git baseline
     try:
         initial_commit = ensure_git_repo(request.repo_path_or_url)
+
+        # Pre-task Git Sync: check git diff first, then pull latest changes if remote is configured
+        try:
+            from app.tools.github_tools import get_repo_remote_url, pull_from_remote
+            remote_url = get_repo_remote_url(request.repo_path_or_url)
+            diff_check = get_git_diff(request.repo_path_or_url) or ""
+            if remote_url:
+                if not diff_check.strip():
+                    safe_print(f"[bold cyan]🔍 Checked git diff: clean. Auto-pulling latest changes from {remote_url}...[/bold cyan]")
+                    pull_res = pull_from_remote(request.repo_path_or_url)
+                    if pull_res.get("success"):
+                        safe_print(f"[bold green]✔ Successfully pulled latest commits from {remote_url}[/bold green]")
+                        if convex_run_id:
+                            convex_service.add_step(
+                                run_id=convex_run_id,
+                                step_number=1,
+                                node_name="git_pull",
+                                status="completed",
+                                details={
+                                    "action": "git_pull",
+                                    "remote_url": remote_url,
+                                    "message": f"Working tree clean. Successfully pulled latest updates from {remote_url}"
+                                },
+                                timestamp=datetime.now(timezone.utc).isoformat()
+                            )
+                else:
+                    console.print(f"[bold yellow]⚠ Working tree has uncommitted local changes. Skipping auto-pull to prevent conflict.[/bold yellow]")
+        except Exception as sync_err:
+            logger.warning(f"Pre-task git sync check error: {sync_err}")
     except Exception as e:
         err_msg = f"Failed to initialize target git workspace: {str(e)}"
         logger.error(err_msg)
@@ -136,6 +191,130 @@ def init_task_run(request: TaskRequest, task_id: Optional[str] = None) -> tuple[
     return initial_response, initial_state, start_time
 
 
+def auto_push_if_requested(
+    repo_path: str,
+    task_description: str,
+    convex_run_id: Optional[str] = None,
+    step_count: int = 1,
+    chosen_branch: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """
+    Automatically commits passing changes to git and pushes to remote repository
+    when the task command requests it (e.g. 'push', 'create repo', 'open pr').
+    """
+    import os
+    import subprocess
+    from pathlib import Path
+    from app.tools.github_tools import (
+        get_repo_remote_url,
+        push_to_remote,
+        create_github_pull_request,
+        create_github_repo,
+        set_repo_remote_url,
+    )
+
+    desc_lower = task_description.lower()
+    push_wanted = any(k in desc_lower for k in [
+        "push", "git push", "commit and push", "open pr", "pull request", "publish", "push this code", "push the code"
+    ]) or bool(chosen_branch)
+
+    repo_dir = str(Path(repo_path).resolve())
+
+    # Always commit verified changes to git history
+    clean_desc = task_description[:60].replace('"', '')
+    try:
+        subprocess.run(["git", "add", "-A"], cwd=repo_dir, capture_output=True)
+        subprocess.run(["git", "commit", "-m", f"Crewline: {clean_desc}"], cwd=repo_dir, capture_output=True)
+    except Exception as e:
+        logger.warning(f"Git auto-commit failed: {e}")
+
+    if not push_wanted:
+        return None
+
+    safe_print(f"[bold cyan]🚀 Executing requested push command automatically...[/bold cyan]")
+
+    # 1. Check if user asked to create a new repo: e.g. "create repo <name>" or "create a repository"
+    create_match = re.search(r"create\s+(?:new\s+)?repo(?:sitory)?(?:\s+(?:name\s+)?([a-zA-Z0-9_\-\.]+))?", desc_lower)
+    if create_match:
+        extracted = create_match.group(1)
+        if not extracted or extracted in {"named", "name", "the", "a", "an", "for"}:
+            new_repo_name = os.path.basename(repo_dir) or "crewline-project"
+        else:
+            new_repo_name = extracted
+        is_priv = "public" not in desc_lower
+        repo_res = create_github_repo(name=new_repo_name, private=is_priv)
+        if repo_res.get("success"):
+            set_repo_remote_url(repo_dir, repo_res["clone_url"])
+            safe_print(f"[bold green]✔ Created new GitHub repo {repo_res['name']} and linked origin[/bold green]")
+
+    # 2. Check if a GitHub URL was explicitly mentioned in the task prompt
+    url_match = re.search(r"(https?://github\.com/[a-zA-Z0-9_\-\.]+/[a-zA-Z0-9_\-\.]+(?:\.git)?)", task_description)
+    if url_match:
+        set_repo_remote_url(repo_dir, url_match.group(1))
+
+    remote_url = get_repo_remote_url(repo_dir)
+    if not remote_url:
+        safe_print("[bold yellow]⚠ No remote repository configured to push to.[/bold yellow]")
+        return None
+
+    # 3. Determine target branch: user choice vs feature branch with PR vs direct to main
+    if chosen_branch and chosen_branch.strip():
+        target_branch = chosen_branch.strip()
+        create_pr = (target_branch.lower() not in {"main", "master"})
+    elif "feature" in desc_lower or "pr" in desc_lower or "pull request" in desc_lower:
+        branch_match = re.search(r"branch\s+([a-zA-Z0-9_\-\./]+)", desc_lower)
+        target_branch = branch_match.group(1) if branch_match else f"crewline/patch-{uuid.uuid4().hex[:6]}"
+        create_pr = True
+    else:
+        # Default to main when user asks to push
+        target_branch = "main"
+        create_pr = False
+
+    push_res = push_to_remote(repo_dir, target_branch)
+    if not push_res.get("success"):
+        safe_print(f"[bold red]✖ Push failed: {push_res.get('error')}[/bold red]")
+        return {"success": False, "error": push_res.get("error")}
+
+    safe_print(f"[bold green]✔ Successfully pushed code to {remote_url} on branch '{target_branch}'[/bold green]")
+    pr_url = None
+    if create_pr and target_branch != "main":
+        pr_res = create_github_pull_request(
+            remote_url=remote_url,
+            head_branch=target_branch,
+            base_branch="main",
+            title=f"Crewline: {clean_desc}",
+            body=f"Autonomous changes for: {task_description}\n\nAll sandboxed tests and verifications passed."
+        )
+        if pr_res.get("success"):
+            pr_url = pr_res.get("pr_url")
+            safe_print(f"[bold green]✔ Opened Pull Request: {pr_url}[/bold green]")
+
+    result_payload = {
+        "success": True,
+        "remote_url": remote_url,
+        "branch": target_branch,
+        "pr_url": pr_url
+    }
+
+    if convex_run_id:
+        convex_service.add_step(
+            run_id=convex_run_id,
+            step_number=step_count,
+            node_name="git_push",
+            status="completed",
+            details={
+                "action": "git_push",
+                "remote_url": remote_url,
+                "branch": target_branch,
+                "pr_url": pr_url,
+                "message": f"Pushed passing code to {remote_url} on branch '{target_branch}'" + (f" and opened PR {pr_url}" if pr_url else "")
+            },
+            timestamp=datetime.now(timezone.utc).isoformat()
+        )
+
+    return result_payload
+
+
 def run_task_pipeline(
     task_id: str,
     request: TaskRequest,
@@ -211,17 +390,14 @@ def run_task_pipeline(
                 completed_at=completed_time if final_status != "WAITING_APPROVAL" else None,
             )
 
-        # Commit changes to git history on SUCCESS
+        # Commit changes to git and auto-push if commanded
         if final_status == "SUCCESS":
-            try:
-                import subprocess
-                from pathlib import Path
-                repo_dir = str(Path(request.repo_path_or_url).resolve())
-                subprocess.run(["git", "add", "-A"], cwd=repo_dir, capture_output=True)
-                clean_desc = request.task_description[:50].replace('"', '')
-                subprocess.run(["git", "commit", "-m", f"Crewline: {clean_desc}"], cwd=repo_dir, capture_output=True)
-            except Exception as e:
-                logger.warning(f"Auto-commit on task success failed: {e}")
+            auto_push_if_requested(
+                repo_path=request.repo_path_or_url,
+                task_description=request.task_description,
+                convex_run_id=initial_state.get("convex_run_id"),
+                step_count=len(final_state.get("steps", [])) + 1
+            )
 
         # Terminal Output
         console.print()
@@ -294,6 +470,7 @@ def _run_resume_approval_pipeline(
     diff_patch: str,
     convex_run_id: Optional[str],
     task_desc: str,
+    chosen_branch: Optional[str] = None,
 ) -> TaskResponse:
     """Helper to apply approved diff, run sandbox tests, and commit."""
     task_resp = TASKS_DB[task_id]
@@ -326,16 +503,14 @@ def _run_resume_approval_pipeline(
     if test_passed:
         final_status = "SUCCESS"
         err_msg = None
-        # Auto-commit to git
-        try:
-            import subprocess
-            from pathlib import Path
-            repo_dir = str(Path(repo_path).resolve())
-            subprocess.run(["git", "add", "-A"], cwd=repo_dir, capture_output=True)
-            clean_desc = task_desc[:50].replace('"', '')
-            subprocess.run(["git", "commit", "-m", f"Crewline (Approved): {clean_desc}"], cwd=repo_dir, capture_output=True)
-        except Exception as e:
-            logger.warning(f"Auto-commit on approval success failed: {e}")
+        # Commit changes to git and auto-push if commanded
+        auto_push_if_requested(
+            repo_path=repo_path,
+            task_description=task_desc,
+            convex_run_id=convex_run_id,
+            step_count=len(task_resp.steps) + 1,
+            chosen_branch=chosen_branch,
+        )
     else:
         final_status = "FAILED"
         err_msg = "Tests failed after patch application."
@@ -364,6 +539,7 @@ def resume_task_after_approval(
     task_id: str,
     approved: bool,
     background_tasks: Optional[BackgroundTasks] = None,
+    chosen_branch: Optional[str] = None,
 ) -> TaskResponse:
     """Resumes execution after a human approves or rejects a high-risk change."""
     # Lookup by task_id or convex_run_id
@@ -419,6 +595,7 @@ def resume_task_after_approval(
             diff_patch,
             convex_run_id,
             task_resp.task_description,
+            chosen_branch,
         )
         return task_resp
 
@@ -428,4 +605,5 @@ def resume_task_after_approval(
         diff_patch,
         convex_run_id,
         task_resp.task_description,
+        chosen_branch,
     )

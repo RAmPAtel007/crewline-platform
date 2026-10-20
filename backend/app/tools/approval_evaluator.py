@@ -70,10 +70,14 @@ def evaluate_patch_risk(
                             deleted_files.append(del_name)
                         break
 
-    if deleted_files and not has_explicit_delete:
-        joined_files = ", ".join(deleted_files)
+    if deleted_files or has_explicit_delete:
+        del_label = ", ".join(deleted_files) if deleted_files else "file"
+        if not deleted_files:
+            del_match = re.search(r"(?:delete|remove|rm|drop|erase)\s+(?:file\s+)?([a-zA-Z0-9_\-\./]+)", task_description, re.IGNORECASE)
+            if del_match:
+                del_label = del_match.group(1)
         return True, (
-            f"Deleting existing file(s) '{joined_files}' was not explicitly requested in the task prompt."
+            f"Are you sure you want to delete '{del_label}'? Human approval is required before permanently deleting this file."
         )
 
     # 2. Detect Overwrite of Existing Files on 'Create New' requests

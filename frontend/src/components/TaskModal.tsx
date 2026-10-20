@@ -33,8 +33,8 @@ export function TaskModal({ isOpen, onClose, onTaskStarted }: TaskModalProps) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          repo_path_or_url: repoPath,
-          task_description: taskDescription,
+          repo_path_or_url: repoPath.trim(),
+          task_description: taskDescription.trim(),
           target_type: targetType,
           max_attempts: Number(maxAttempts),
           background: true,
