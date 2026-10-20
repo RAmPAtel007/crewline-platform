@@ -15,6 +15,7 @@ import {
   UploadCloud,
   DownloadCloud,
   FolderGit2,
+  FolderCode,
   RefreshCw,
   Settings2,
   ArrowRight,
@@ -44,6 +45,7 @@ export function GitSyncModal({
   repoPath,
   taskDescription,
 }: GitSyncModalProps) {
+  const [localPath, setLocalPath] = useState(repoPath || "");
   const [status, setStatus] = useState<GitRepoStatus | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -56,7 +58,7 @@ export function GitSyncModal({
   const [remoteMode, setRemoteMode] = useState<"create_new" | "link_existing">("link_existing");
   const [newRepoName, setNewRepoName] = useState("");
   const [isPrivate, setIsPrivate] = useState(true);
-  const [existingUrl, setExistingUrl] = useState("https://github.com/Sambully/Hhhh");
+  const [existingUrl, setExistingUrl] = useState("");
   const [isSettingRemote, setIsSettingRemote] = useState(false);
 
   // Push State
@@ -97,6 +99,9 @@ export function GitSyncModal({
       setIsPullConfirmed(false);
       setIsChangingRemote(false);
 
+      const targetDirectory = repoPath || "";
+      setLocalPath(targetDirectory);
+
       const randSuffix = Math.random().toString(36).substring(2, 7);
       setCustomBranch(`crewline/patch-${randSuffix}`);
       setCustomPullBranch("main");
@@ -105,18 +110,23 @@ export function GitSyncModal({
       );
 
       // Guess folder name
-      const folderName = repoPath.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "crewline-project";
+      const folderName = targetDirectory.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "crewline-project";
       setNewRepoName(folderName.toLowerCase().replace(/[^a-z0-9_-]/g, "-"));
 
-      fetchRepoStatus();
+      fetchRepoStatus(targetDirectory);
     }
   }, [isOpen, repoPath, taskDescription]);
 
-  const fetchRepoStatus = async () => {
+  const fetchRepoStatus = async (overridePath?: string) => {
+    const targetDir = overridePath !== undefined ? overridePath : localPath;
+    if (!targetDir) {
+      setIsLoading(false);
+      return;
+    }
     setIsLoading(true);
     setError(null);
     try {
-      const res = await fetch(`${backendUrl}/api/git/status?repo_path=${encodeURIComponent(repoPath)}`);
+      const res = await fetch(`${backendUrl}/api/git/status?repo_path=${encodeURIComponent(targetDir)}`);
       if (!res.ok) {
         throw new Error("Failed to inspect repository git status.");
       }
@@ -139,7 +149,7 @@ export function GitSyncModal({
 
     try {
       const payload: any = {
-        repo_path: repoPath,
+        repo_path: localPath,
         action: remoteMode,
       };
 
@@ -164,7 +174,7 @@ export function GitSyncModal({
       }
 
       setIsChangingRemote(false);
-      await fetchRepoStatus();
+      await fetchRepoStatus(localPath);
     } catch (err: any) {
       setError(err.message || "Remote setup failed.");
     } finally {
@@ -189,7 +199,7 @@ export function GitSyncModal({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          repo_path: repoPath,
+          repo_path: localPath,
           target_branch: chosenBranch,
           commit_message: commitMessage.trim() || "crewline: automated changes",
           create_pr: targetBranchType === "feature" && createPr,
@@ -213,7 +223,7 @@ export function GitSyncModal({
         prNumber: data.pull_request?.pr_number,
       });
 
-      await fetchRepoStatus();
+      await fetchRepoStatus(localPath);
     } catch (err: any) {
       setError(err.message || "Failed to push to remote.");
     } finally {
@@ -238,7 +248,7 @@ export function GitSyncModal({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          repo_path: repoPath,
+          repo_path: localPath,
           branch: chosenBranch,
         }),
       });
@@ -255,7 +265,7 @@ export function GitSyncModal({
         output: data.output || "Already up to date.",
       });
 
-      await fetchRepoStatus();
+      await fetchRepoStatus(localPath);
     } catch (err: any) {
       setError(err.message || "Failed to pull from remote.");
     } finally {
@@ -293,6 +303,30 @@ export function GitSyncModal({
             className="p-1 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Local Folder Path Bar */}
+        <div className="px-6 py-2 bg-slate-950/80 border-b border-slate-800/80 flex items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2 text-slate-400 min-w-0">
+            <FolderCode className="w-4 h-4 text-indigo-400 shrink-0" />
+            <span className="text-slate-500 shrink-0">Local:</span>
+            <span className="text-slate-300 font-mono truncate" title={localPath}>
+              {localPath || "No local path specified"}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              const newPath = prompt("Enter local repository directory path:", localPath);
+              if (newPath !== null && newPath.trim()) {
+                setLocalPath(newPath.trim());
+                fetchRepoStatus(newPath.trim());
+              }
+            }}
+            className="text-[11px] text-indigo-400 hover:text-indigo-300 font-mono shrink-0 underline cursor-pointer"
+          >
+            Change Path
           </button>
         </div>
 
@@ -445,7 +479,7 @@ export function GitSyncModal({
                     {status?.remote_configured ? "Reconfigure Remote Repository" : "Configure Remote Repository"}
                   </span>
                   <p className="text-indigo-400/80 mt-0.5">
-                    Choose whether to create a brand new GitHub repository or link an existing one (e.g. <code>https://github.com/Sambully/Hhhh</code>).
+                    Choose whether to create a brand new GitHub repository or link an existing one (e.g. <code>https://github.com/owner/repository.git</code>).
                   </p>
                 </div>
               </div>
@@ -542,21 +576,13 @@ export function GitSyncModal({
                       type="text"
                       value={existingUrl}
                       onChange={(e) => setExistingUrl(e.target.value)}
-                      placeholder="https://github.com/Sambully/Hhhh"
+                      placeholder="https://github.com/owner/repository.git"
                       className="w-full px-3.5 py-2 bg-slate-950 border border-slate-800 rounded-xl text-slate-100 text-xs font-mono focus:outline-none focus:border-indigo-500"
                       required
                     />
-                    <div className="flex gap-2 mt-2">
-                      <button
-                        type="button"
-                        onClick={() => setExistingUrl("https://github.com/Sambully/Hhhh")}
-                        className="text-[11px] px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-indigo-300 border border-slate-700 cursor-pointer"
-                      >
-                        Use Sambully/Hhhh
-                      </button>
-                    </div>
                   </div>
                 )}
+
 
                 <div className="flex gap-2 pt-2">
                   {status?.remote_configured && (

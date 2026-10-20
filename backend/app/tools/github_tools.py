@@ -96,17 +96,21 @@ def parse_github_owner_repo(remote_url: str) -> Optional[Tuple[str, str]]:
     return None
 
 
-def ensure_git_repo(repo_path: str) -> None:
-    """Ensures that the directory exists and is initialized as a git repository."""
-    if not repo_path or not str(repo_path).strip():
-        raise ValueError("Repository path cannot be empty.")
-    clean_path = Path(repo_path)
-    clean_path.mkdir(parents=True, exist_ok=True)
-    git_dir = clean_path / ".git"
-    if not git_dir.exists():
-        subprocess.run(["git", "init"], cwd=str(clean_path), capture_output=True, text=True, check=True)
-        subprocess.run(["git", "config", "user.name", "Crewline Bot"], cwd=str(clean_path), capture_output=True)
-        subprocess.run(["git", "config", "user.email", "bot@crewline.local"], cwd=str(clean_path), capture_output=True)
+def ensure_git_repo(repo_path: str) -> bool:
+    """Ensures directory exists and is initialized as a git repository."""
+    try:
+        if not repo_path or not str(repo_path).strip():
+            return False
+        clean_path = os.path.abspath(str(repo_path).strip())
+        os.makedirs(clean_path, exist_ok=True)
+        git_dir = os.path.join(clean_path, ".git")
+        if not os.path.isdir(git_dir):
+            subprocess.run(["git", "init"], cwd=clean_path, capture_output=True, check=True)
+            subprocess.run(["git", "branch", "-M", "main"], cwd=clean_path, capture_output=True)
+        return True
+    except Exception as e:
+        logger.error(f"Failed to ensure git repo at {repo_path}: {e}")
+        return False
 
 
 def get_repo_remote_url(repo_path: str) -> Optional[str]:
@@ -118,11 +122,10 @@ def get_repo_remote_url(repo_path: str) -> Optional[str]:
             ["git", "remote", "get-url", "origin"],
             cwd=repo_path,
             capture_output=True,
-            text=True,
-            check=True
+            text=True
         )
-        return res.stdout.strip()
-    except subprocess.CalledProcessError:
+        if res.returncode == 0:
+            return res.stdout.strip()
         return None
     except Exception as e:
         logger.warning(f"Error checking remote URL in {repo_path}: {e}")
@@ -138,31 +141,36 @@ def get_repo_current_branch(repo_path: str) -> str:
             ["git", "rev-parse", "--abbrev-ref", "HEAD"],
             cwd=repo_path,
             capture_output=True,
-            text=True,
-            check=True
+            text=True
         )
-        return res.stdout.strip()
+        if res.returncode == 0:
+            return res.stdout.strip()
+        return "main"
     except Exception:
         return "main"
 
 
-def set_repo_remote_url(repo_path: str, remote_url: str) -> Tuple[bool, Optional[str]]:
-    """Sets or replaces the origin remote URL, ensuring git repo exists."""
+def set_repo_remote_url(repo_path: str, remote_url: str) -> bool:
+    """Sets or replaces the origin remote URL, ensuring directory and git repository exist."""
     try:
-        ensure_git_repo(repo_path)
-        existing = get_repo_remote_url(repo_path)
-        if existing:
-            cmd = ["git", "remote", "set-url", "origin", remote_url]
-        else:
-            cmd = ["git", "remote", "add", "origin", remote_url]
-        res = subprocess.run(cmd, cwd=repo_path, capture_output=True, text=True)
-        if res.returncode == 0:
-            return True, None
-        return False, res.stderr or res.stdout
+        if not repo_path or not str(repo_path).strip():
+            return False
+        clean_path = os.path.abspath(str(repo_path).strip())
+        ensure_git_repo(clean_path)
+
+        # Remove existing origin remote if present so git remote add succeeds cleanly
+        subprocess.run(["git", "remote", "remove", "origin"], cwd=clean_path, capture_output=True)
+        res = subprocess.run(
+            ["git", "remote", "add", "origin", remote_url],
+            cwd=clean_path,
+            capture_output=True,
+            text=True,
+            check=True
+        )
+        return True
     except Exception as e:
         logger.error(f"Failed to set remote URL in {repo_path}: {e}")
-        return False, str(e)
-
+        return False
 
 
 def create_github_repo(

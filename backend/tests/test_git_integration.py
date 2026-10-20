@@ -13,10 +13,10 @@ client = TestClient(app)
 
 def test_parse_github_owner_repo():
     """Verify regex parsing for various GitHub remote formats."""
-    assert parse_github_owner_repo("https://github.com/Sambully/Crewline.git") == ("Sambully", "Crewline")
-    assert parse_github_owner_repo("https://github.com/Sambully/Crewline") == ("Sambully", "Crewline")
-    assert parse_github_owner_repo("git@github.com:Sambully/Crewline.git") == ("Sambully", "Crewline")
-    assert parse_github_owner_repo("https://gitlab.com/Sambully/Crewline.git") is None
+    assert parse_github_owner_repo("https://github.com/example-owner/example-repo.git") == ("example-owner", "example-repo")
+    assert parse_github_owner_repo("https://github.com/example-owner/example-repo") == ("example-owner", "example-repo")
+    assert parse_github_owner_repo("git@github.com:example-owner/example-repo.git") == ("example-owner", "example-repo")
+    assert parse_github_owner_repo("https://gitlab.com/example-owner/example-repo.git") is None
 
 
 def test_git_status_endpoint_on_temp_repo():
@@ -57,7 +57,7 @@ def test_git_setup_remote_validation():
         resp3 = client.post("/api/git/setup-remote", json={
             "repo_path": tmpdir,
             "action": "link_existing",
-            "remote_url": "https://github.com/Sambully/test-repo.git"
+            "remote_url": "https://github.com/example-owner/test-repo.git"
         })
         assert resp3.status_code == 200
         assert resp3.json()["success"] is True
