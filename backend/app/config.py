@@ -35,6 +35,9 @@ class Settings(BaseSettings):
     ESP32_PORT: str = "COM3"
     ESP32_BAUD: int = 115200
 
+    # GitHub Remote & PR Integration
+    GITHUB_TOKEN: Optional[str] = None
+
     # Docker Sandbox Settings
     USE_DOCKER_SANDBOX: bool = True
     DOCKER_IMAGE: str = "python:3.12-slim"

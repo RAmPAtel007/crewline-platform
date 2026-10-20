@@ -12,10 +12,12 @@ import { DiffViewer } from "@/components/DiffViewer";
 import { ApprovalBanner } from "@/components/ApprovalBanner";
 import { LogTerminal } from "@/components/LogTerminal";
 import { TaskModal } from "@/components/TaskModal";
-import { FolderCode, Sparkles } from "lucide-react";
+import { GitSyncModal } from "@/components/GitSyncModal";
+import { FolderCode, Sparkles, Github, GitPullRequest } from "lucide-react";
 
 export default function DashboardPage() {
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
+  const [isGitModalOpen, setIsGitModalOpen] = useState(false);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
 
   // 1. Real-Time Query: List of all runs
@@ -38,6 +40,7 @@ export default function DashboardPage() {
       {/* Top Navigation */}
       <Navbar
         onOpenNewTask={() => setIsTaskModalOpen(true)}
+        onOpenGitModal={() => setIsGitModalOpen(true)}
         totalRuns={runs.length}
       />
 
@@ -56,21 +59,54 @@ export default function DashboardPage() {
         <main className="flex-1 flex flex-col h-full overflow-hidden border-r border-slate-800/80 bg-slate-950">
           {selectedRun ? (
             <>
-              {/* Task Header info */}
-              <div className="p-5 border-b border-slate-800/80 bg-slate-900/40">
-                <div className="flex items-center gap-2 text-xs font-mono text-slate-400 mb-1.5">
-                  <FolderCode className="w-4 h-4 text-blue-400" />
-                  <span className="text-slate-300 font-semibold">{selectedRun.repoUrl}</span>
-                  <span>&bull;</span>
-                  <span className="capitalize">{selectedRun.targetType} Target</span>
+              {/* Task Header info with Git Remote Sync Action */}
+              <div className="p-5 border-b border-slate-800/80 bg-slate-900/40 flex items-start justify-between gap-4">
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 text-xs font-mono text-slate-400 mb-1.5">
+                    <FolderCode className="w-4 h-4 text-blue-400" />
+                    <span className="text-slate-300 font-semibold truncate">{selectedRun.repoUrl}</span>
+                    <span>&bull;</span>
+                    <span className="capitalize">{selectedRun.targetType} Target</span>
+                  </div>
+                  <h2 className="text-sm sm:text-base font-semibold text-white leading-snug">
+                    {selectedRun.taskDescription}
+                  </h2>
                 </div>
-                <h2 className="text-sm sm:text-base font-semibold text-white leading-snug">
-                  {selectedRun.taskDescription}
-                </h2>
+
+                <button
+                  onClick={() => setIsGitModalOpen(true)}
+                  className="shrink-0 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/30 text-indigo-300 text-xs font-semibold shadow-sm transition-all cursor-pointer"
+                  title="Push, Pull, or open a Pull Request on GitHub"
+                >
+                  <Github className="w-4 h-4" />
+                  <span>GitHub Sync</span>
+                </button>
               </div>
 
               {/* State Machine Pipeline visualizer */}
               <PipelineVisualizer run={selectedRun} />
+
+              {/* Verified Success Promotion Banner */}
+              {selectedRun.status === "SUCCESS" && (
+                <div className="mx-5 my-2.5 p-3 rounded-xl bg-gradient-to-r from-indigo-950/60 to-purple-950/60 border border-indigo-500/30 flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <div className="p-1.5 rounded-lg bg-indigo-500/20 text-indigo-300">
+                      <GitPullRequest className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-semibold text-white">Solution Verified & Ready</div>
+                      <div className="text-[11px] text-indigo-300/80">Ready to pull, commit, push, or open a Pull Request on GitHub.</div>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => setIsGitModalOpen(true)}
+                    className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-md shadow-indigo-500/20 transition-all cursor-pointer flex items-center gap-1.5"
+                  >
+                    <Github className="w-3.5 h-3.5" />
+                    <span>Sync with GitHub</span>
+                  </button>
+                </div>
+              )}
 
               {/* Human-in-the-Loop Risk Gate Banner */}
               <ApprovalBanner run={selectedRun} />
@@ -116,6 +152,14 @@ export default function DashboardPage() {
             setSelectedRunId(runId);
           }
         }}
+      />
+
+      {/* Git & GitHub Remote Manager Modal */}
+      <GitSyncModal
+        isOpen={isGitModalOpen}
+        onClose={() => setIsGitModalOpen(false)}
+        repoPath={selectedRun?.repoUrl || ""}
+        taskDescription={selectedRun?.taskDescription}
       />
     </div>
   );
