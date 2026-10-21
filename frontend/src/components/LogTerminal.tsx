@@ -62,6 +62,10 @@ export function LogTerminal({ steps, testOutput, errorMessage }: LogTerminalProp
                           <span className="flex items-center gap-1.5 text-purple-400 font-mono">
                             🧠 Lead Supervisor (Task Decomposition)
                           </span>
+                        ) : step.nodeName === "codebase_indexer" ? (
+                          <span className="flex items-center gap-1.5 text-cyan-400 font-mono">
+                            🔍 Codebase Intelligence (AST & File Indexer)
+                          </span>
                         ) : (
                           `Step ${step.stepNumber}: ${step.nodeName} Node`
                         )}
@@ -76,6 +80,28 @@ export function LogTerminal({ steps, testOutput, errorMessage }: LogTerminalProp
                     </div>
                     {step.details && (
                       <div className="mt-1 text-[11px] text-slate-400 space-y-1">
+                        {step.nodeName === "codebase_indexer" && (
+                          <div className="mt-1.5 space-y-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="px-2 py-0.5 rounded bg-cyan-950/60 border border-cyan-700/50 text-cyan-300 font-mono text-[10px]">
+                                {step.details.total_files || 0} Files Indexed
+                              </span>
+                              <span className="px-2 py-0.5 rounded bg-blue-950/60 border border-blue-700/50 text-blue-300 font-mono text-[10px]">
+                                {step.details.total_symbols || 0} AST Symbols Extracted
+                              </span>
+                              {step.details.identified_targets?.length > 0 && (
+                                <span className="px-2 py-0.5 rounded bg-emerald-950/60 border border-emerald-700/50 text-emerald-300 font-mono text-[10px]">
+                                  Targets: {step.details.identified_targets.join(", ")}
+                                </span>
+                              )}
+                            </div>
+                            {step.details.tree_preview && (
+                              <div className="p-2 rounded bg-slate-950 border border-slate-800 text-[10px] text-slate-300 font-mono whitespace-pre overflow-x-auto leading-relaxed">
+                                {step.details.tree_preview}
+                              </div>
+                            )}
+                          </div>
+                        )}
                         {step.details.goal && (
                           <div className="text-slate-300 bg-slate-800/60 p-2 rounded border border-slate-700/50">
                             <span className="text-[10px] uppercase font-bold text-slate-400 block mb-0.5">Sub-Agent Mission</span>

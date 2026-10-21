@@ -6,6 +6,7 @@ from app.config import settings
 from app.api.routes_tasks import router as tasks_router
 from app.api.routes_benchmarks import router as benchmarks_router
 from app.api.routes_git import router as git_router
+from app.api.routes_codebase import router as codebase_router
 from app.db.convex_client import convex_service
 
 # Configure root logger
@@ -35,6 +36,7 @@ app.add_middleware(
 app.include_router(tasks_router)
 app.include_router(benchmarks_router)
 app.include_router(git_router)
+app.include_router(codebase_router)
 
 
 @app.get("/health", tags=["System"])

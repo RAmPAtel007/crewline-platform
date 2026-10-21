@@ -1,7 +1,7 @@
 "use client";
 
 import { RunItem } from "./RunList";
-import { CheckCircle2, Code2, Cpu, FileSearch, Flame, Play, RotateCcw, ShieldCheck, ShieldAlert, Terminal, AlertCircle, Clock, UserCheck } from "lucide-react";
+import { CheckCircle2, Code2, Cpu, FileSearch, Flame, Play, RotateCcw, ShieldCheck, ShieldAlert, Terminal, AlertCircle, Clock, UserCheck, FolderTree } from "lucide-react";
 
 interface PipelineVisualizerProps {
   run: RunItem | null;
@@ -25,9 +25,16 @@ export function PipelineVisualizer({ run }: PipelineVisualizerProps) {
 
   const nodes = [
     {
+      id: "indexer",
+      label: "Codebase Intel",
+      subtitle: "AST & Symbols",
+      icon: FolderTree,
+      status: "completed",
+    },
+    {
       id: "planner",
-      label: "Planner",
-      subtitle: "Context & AST",
+      label: "Supervisor",
+      subtitle: "Plan & Decomp",
       icon: FileSearch,
       status: "completed",
     },
@@ -87,7 +94,7 @@ export function PipelineVisualizer({ run }: PipelineVisualizerProps) {
       </div>
 
       {/* Nodes visual track */}
-      <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
         {nodes.map((node) => {
           const Icon = node.icon;
           const isActive = node.status === "active";

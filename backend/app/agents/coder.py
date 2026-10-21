@@ -39,16 +39,38 @@ def coder_node(state: CrewlineState) -> CrewlineState:
 
     logger.info(f"Coder Agent executing (Attempt {attempts}/{max_attempts}) for task {state['task_id']}")
 
-    # Refresh file context from target repository
-    files_map = get_repo_files(repo_path)
+    # Codebase Intelligence context
+    codebase_ctx = state.get("codebase_index")
+    if not codebase_ctx:
+        try:
+            from app.tools.codebase_intelligence import CodebaseIntelligence
+            intel = CodebaseIntelligence(repo_path)
+            codebase_ctx = intel.get_task_relevant_context(task_desc)
+            state["codebase_index"] = codebase_ctx
+        except Exception as e:
+            logger.warning(f"Could not build codebase intelligence in coder: {e}")
+            codebase_ctx = None
+
+    # Refresh file context from target repository (prefer targeted files if available)
+    if codebase_ctx and codebase_ctx.get("target_files_content"):
+        files_map = codebase_ctx["target_files_content"]
+    else:
+        files_map = get_repo_files(repo_path)
     state["file_context"] = files_map
     formatted_context = format_files_for_prompt(files_map)
 
     # Build prompt sections
     prompt_sections = [
         f"TASK DESCRIPTION:\n{task_desc}\n",
-        f"REPOSITORY FILES:\n{formatted_context}\n"
     ]
+
+    if codebase_ctx:
+        if codebase_ctx.get("ascii_tree"):
+            prompt_sections.append(f"REPOSITORY STRUCTURE:\n{codebase_ctx['ascii_tree']}\n")
+        if codebase_ctx.get("symbols_summary"):
+            prompt_sections.append(f"CODEBASE SYMBOLS (AST INDEX):\n{codebase_ctx['symbols_summary']}\n")
+
+    prompt_sections.append(f"REPOSITORY FILES CONTENT:\n{formatted_context}\n")
 
     if state.get("plan"):
         prompt_sections.append(f"ARCHITECTURAL BLUEPRINT (PLAN):\n{state['plan']}\n")

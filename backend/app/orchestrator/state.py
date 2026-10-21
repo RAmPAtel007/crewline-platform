@@ -27,3 +27,4 @@ class CrewlineState(TypedDict):
     subagents: Optional[List[Dict[str, Any]]]
     subagent_artifacts: Optional[Dict[str, Any]]
     is_multi_agent: Optional[bool]
+    codebase_index: Optional[Dict[str, Any]]

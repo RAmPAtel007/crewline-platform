@@ -51,8 +51,46 @@ def supervisor_node(state: CrewlineState) -> CrewlineState:
 
     logger.info(f"Supervisor Agent evaluating task decomposition for {state['task_id']}")
 
-    # Refresh file context
-    files_map = get_repo_files(repo_path)
+    # 1. Multi-File Repo Indexing & Codebase Intelligence
+    from app.tools.codebase_intelligence import CodebaseIntelligence
+    intel = CodebaseIntelligence(repo_path)
+    codebase_ctx = intel.get_task_relevant_context(task_desc)
+    state["codebase_index"] = codebase_ctx
+
+    # Record codebase indexing step in telemetry
+    step_num = len(steps) + 1
+    idx_timestamp = datetime.now(timezone.utc).isoformat()
+    matched_names = codebase_ctx.get("matched_files", [])
+    targets_str = ", ".join(matched_names) if matched_names else "whole repository"
+    indexer_step = {
+        "step_number": step_num,
+        "node": "codebase_indexer",
+        "status": "completed",
+        "details": {
+            "total_files": codebase_ctx["total_files"],
+            "total_symbols": codebase_ctx["total_symbols"],
+            "identified_targets": matched_names,
+            "tree_preview": codebase_ctx["ascii_tree"][:300],
+            "message": f"Codebase Intelligence: Indexed {codebase_ctx['total_files']} files & {codebase_ctx['total_symbols']} symbols. Target files: {targets_str}"
+        },
+        "timestamp": idx_timestamp,
+    }
+    steps.append(indexer_step)
+    if convex_run_id:
+        convex_service.add_step(
+            run_id=convex_run_id,
+            step_number=step_num,
+            node_name="codebase_indexer",
+            status="completed",
+            details=indexer_step["details"],
+            timestamp=idx_timestamp,
+        )
+
+    # Refresh file context: prioritize targeted files if repository is large
+    if codebase_ctx.get("target_files_content"):
+        files_map = codebase_ctx["target_files_content"]
+    else:
+        files_map = get_repo_files(repo_path)
     state["file_context"] = files_map
     formatted_context = format_files_for_prompt(files_map)
 
@@ -124,9 +162,13 @@ def supervisor_node(state: CrewlineState) -> CrewlineState:
         # Query Gemini for decomposition
         try:
             llm = get_llm_client(state.get("model_name") or settings.PLANNER_MODEL)
+            tree_text = codebase_ctx.get("ascii_tree", "")
+            symbols_text = codebase_ctx.get("symbols_summary", "")
             prompt = (
                 f"TASK OBJECTIVE:\n{task_desc}\n\n"
-                f"REPOSITORY FILES:\n{formatted_context}\n\n"
+                f"REPOSITORY FILE TREE:\n{tree_text}\n\n"
+                f"CODEBASE SYMBOLS (AST):\n{symbols_text}\n\n"
+                f"RELEVANT CODE FILES:\n{formatted_context}\n\n"
                 "Analyze and return JSON decomposition."
             )
             messages = [

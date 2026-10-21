@@ -50,8 +50,8 @@ def test_evaluate_patch_risk_brand_new_file_bypasses():
     assert reason is None
 
 
-def test_evaluate_patch_risk_explicit_delete_bypasses():
-    """Explicitly requested deletions bypass approval without unnecessary friction."""
+def test_evaluate_patch_risk_delete_requires_approval():
+    """Any file deletion must halt and request explicit user confirmation."""
     diff_delete = """diff --git a/sam.txt b/sam.txt
 deleted file mode 100644
 --- a/sam.txt
@@ -62,12 +62,12 @@ deleted file mode 100644
         diff_patch=diff_delete,
         repo_files={},
     )
-    assert needs_approval is False
-    assert reason is None
+    assert needs_approval is True
+    assert "Are you sure you want to delete 'sam.txt'?" in reason
 
 
 def test_evaluate_patch_risk_unprompted_delete_requires_approval():
-    """Unprompted deletions halt the pipeline and require approval."""
+    """Unprompted deletions also halt the pipeline and require approval."""
     diff_delete = """diff --git a/sam.txt b/sam.txt
 deleted file mode 100644
 --- a/sam.txt
@@ -79,7 +79,7 @@ deleted file mode 100644
         repo_files={},
     )
     assert needs_approval is True
-    assert "Deleting existing file(s) 'sam.txt' was not explicitly requested" in reason
+    assert "Are you sure you want to delete 'sam.txt'?" in reason
 
 
 def test_route_approval_outcome():

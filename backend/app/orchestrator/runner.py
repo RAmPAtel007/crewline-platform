@@ -165,6 +165,7 @@ def init_task_run(request: TaskRequest, task_id: Optional[str] = None) -> tuple[
         "subagents": None,
         "subagent_artifacts": {},
         "is_multi_agent": False,
+        "codebase_index": None,
     }
 
     initial_response = TaskResponse(
