@@ -18,11 +18,13 @@ class TaskRequest(BaseModel):
     max_attempts: int = Field(default=3, ge=1, le=10, description="Max retry attempts for the coder-tester loop")
     model_name: Optional[str] = Field(default=None, description="Gemini model identifier (e.g. gemini-2.0-flash)")
     background: bool = Field(default=True, description="Whether to execute the task asynchronously in the background")
+    session_id: Optional[str] = Field(default=None, description="Workspace session ID to maintain continuous context across multiple turns")
 
 
 class TaskResponse(BaseModel):
     task_id: str
     convex_run_id: Optional[str] = None
+    session_id: Optional[str] = None
     status: str  # 'PENDING', 'RUNNING', 'SUCCESS', 'FAILED', 'ROLLED_BACK', 'WAITING_APPROVAL'
     repo_path: str
     task_description: str

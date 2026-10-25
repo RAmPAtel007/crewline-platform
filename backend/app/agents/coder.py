@@ -60,9 +60,16 @@ def coder_node(state: CrewlineState) -> CrewlineState:
     formatted_context = format_files_for_prompt(files_map)
 
     # Build prompt sections
-    prompt_sections = [
-        f"TASK DESCRIPTION:\n{task_desc}\n",
-    ]
+    prompt_sections = []
+
+    history_items = state.get("conversation_history", [])
+    if history_items:
+        hist_text = "PRIOR CONVERSATION TURNS IN THIS WORKSPACE:\n"
+        for item in history_items:
+            hist_text += f"- Turn {item.get('turn')}: User asked: '{item.get('prompt')}' -> Result: {item.get('status')}\n"
+        prompt_sections.append(hist_text)
+
+    prompt_sections.append(f"CURRENT TASK DESCRIPTION:\n{task_desc}\n")
 
     if codebase_ctx:
         if codebase_ctx.get("ascii_tree"):

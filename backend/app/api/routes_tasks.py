@@ -87,3 +87,12 @@ def get_task(task_id: str):
     if task_id not in TASKS_DB:
         raise HTTPException(status_code=404, detail=f"Task '{task_id}' not found.")
     return TASKS_DB[task_id]
+
+
+@router.get("/session/{session_id}")
+def get_session_info(session_id: str):
+    """Retrieve history and context for a continuous workspace session."""
+    from app.orchestrator.runner import SESSIONS_DB
+    if session_id not in SESSIONS_DB:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return SESSIONS_DB[session_id]

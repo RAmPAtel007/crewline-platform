@@ -28,3 +28,6 @@ class CrewlineState(TypedDict):
     subagent_artifacts: Optional[Dict[str, Any]]
     is_multi_agent: Optional[bool]
     codebase_index: Optional[Dict[str, Any]]
+    session_id: Optional[str]
+    session_turn: int
+    conversation_history: List[Dict[str, str]]

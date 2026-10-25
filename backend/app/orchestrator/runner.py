@@ -40,12 +40,35 @@ def safe_rule(*args, **kwargs):
 # In-memory registry of active/recent runs
 TASKS_DB: Dict[str, TaskResponse] = {}
 STATES_DB: Dict[str, CrewlineState] = {}
+SESSIONS_DB: Dict[str, Dict[str, Any]] = {}
 
 
 def init_task_run(request: TaskRequest, task_id: Optional[str] = None) -> tuple[TaskResponse, CrewlineState, str]:
     """Initializes task records, Convex run tracking, and validates the git repo."""
     task_id = task_id or f"task-{uuid.uuid4().hex[:8]}"
     start_time = datetime.now(timezone.utc).isoformat()
+
+    # Resolve or initialize continuous workspace session
+    session_id = request.session_id
+    if session_id and session_id in SESSIONS_DB:
+        sess = SESSIONS_DB[session_id]
+        if not request.repo_path_or_url or request.repo_path_or_url.strip() == "":
+            request.repo_path_or_url = sess["repo_path"]
+        session_turn = sess.get("turn", 0) + 1
+        sess["turn"] = session_turn
+        conv_history = list(sess.get("conversation_history", []))
+    else:
+        session_id = session_id or f"sess-{uuid.uuid4().hex[:8]}"
+        session_turn = 1
+        SESSIONS_DB[session_id] = {
+            "session_id": session_id,
+            "repo_path": request.repo_path_or_url,
+            "turn": 1,
+            "conversation_history": [],
+            "applied_patches": [],
+        }
+        conv_history = []
+    request.session_id = session_id
 
     # Clean and normalize repo path or URL
     cleaned_repo = str(request.repo_path_or_url or "").strip().strip('"').strip("'")
@@ -57,7 +80,7 @@ def init_task_run(request: TaskRequest, task_id: Optional[str] = None) -> tuple[
             pass
     request.repo_path_or_url = cleaned_repo
 
-    safe_rule(f"[bold cyan]🚀 Starting Crewline Task: {task_id}[/bold cyan]")
+    safe_rule(f"[bold cyan]🚀 Starting Crewline Task: {task_id} (Session {session_id} Turn {session_turn})[/bold cyan]")
     safe_print(f"[bold]Target Repository:[/bold] {request.repo_path_or_url}")
     safe_print(f"[bold]Task Prompt:[/bold] {request.task_description}")
     safe_print(f"[bold]Target Type:[/bold] {request.target_type}")
@@ -70,6 +93,8 @@ def init_task_run(request: TaskRequest, task_id: Optional[str] = None) -> tuple[
         target_type=request.target_type,
         max_attempts=request.max_attempts,
         model_name=request.model_name or settings.CODER_MODEL,
+        session_id=session_id,
+        session_turn=session_turn,
     )
 
     if convex_run_id:
@@ -166,11 +191,15 @@ def init_task_run(request: TaskRequest, task_id: Optional[str] = None) -> tuple[
         "subagent_artifacts": {},
         "is_multi_agent": False,
         "codebase_index": None,
+        "session_id": session_id,
+        "session_turn": session_turn,
+        "conversation_history": conv_history,
     }
 
     initial_response = TaskResponse(
         task_id=task_id,
         convex_run_id=convex_run_id,
+        session_id=session_id,
         status="RUNNING",
         repo_path=request.repo_path_or_url,
         task_description=request.task_description,
@@ -358,6 +387,7 @@ def run_task_pipeline(
         response = TaskResponse(
             task_id=task_id,
             convex_run_id=initial_state.get("convex_run_id"),
+            session_id=initial_state.get("session_id"),
             status=final_status,
             repo_path=request.repo_path_or_url,
             task_description=request.task_description,
@@ -377,6 +407,18 @@ def run_task_pipeline(
         )
 
         TASKS_DB[task_id] = response
+
+        # Record turn in persistent session database
+        sess_id = initial_state.get("session_id")
+        if sess_id and sess_id in SESSIONS_DB:
+            SESSIONS_DB[sess_id]["conversation_history"].append({
+                "turn": initial_state.get("session_turn", 1),
+                "prompt": request.task_description,
+                "status": final_status,
+                "diff_summary": (applied_patch[:300] if applied_patch else "No patch"),
+            })
+            if applied_patch:
+                SESSIONS_DB[sess_id]["applied_patches"].append(applied_patch)
 
         # Sync Final Outcome to Convex
         convex_run_id = initial_state.get("convex_run_id")

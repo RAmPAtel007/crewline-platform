@@ -6,9 +6,9 @@
     "pass_rate_pct": 100.0,
     "pass_rate_at_1_pct": 100.0,
     "avg_attempts": 1.0,
-    "avg_duration_sec": 5.1,
+    "avg_duration_sec": 4.42,
     "avg_security_score": 100.0,
-    "timestamp": "2026-10-21 02:04:40 UTC"
+    "timestamp": "2026-10-25 09:04:45 UTC"
   },
   "tasks": [
     {
@@ -18,7 +18,7 @@
       "status": "SUCCESS",
       "passed": true,
       "attempts": 1,
-      "duration_sec": 5.1,
+      "duration_sec": 4.42,
       "security_score": 100,
       "security_risk": "SAFE",
       "error_message": null

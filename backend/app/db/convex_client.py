@@ -26,21 +26,26 @@ class ConvexService:
         target_type: str = "software",
         max_attempts: int = 3,
         model_name: str = "gemini-2.0-flash",
+        session_id: Optional[str] = None,
+        session_turn: Optional[int] = None,
     ) -> Optional[str]:
         if not self.is_configured():
             logger.warning("ConvexClient is not configured. Running in local in-memory mode.")
             return None
         try:
-            run_id = self.client.mutation(
-                "runs:createRun",
-                {
-                    "taskDescription": task_description,
-                    "repoUrl": repo_url,
-                    "targetType": target_type,
-                    "maxAttempts": max_attempts,
-                    "modelName": model_name,
-                },
-            )
+            payload: Dict[str, Any] = {
+                "taskDescription": task_description,
+                "repoUrl": repo_url,
+                "targetType": target_type,
+                "maxAttempts": max_attempts,
+                "modelName": model_name,
+            }
+            if session_id:
+                payload["sessionId"] = session_id
+            if session_turn is not None:
+                payload["sessionTurn"] = session_turn
+
+            run_id = self.client.mutation("runs:createRun", payload)
             return run_id
         except Exception as e:
             logger.error(f"Convex create_run failed: {e}")

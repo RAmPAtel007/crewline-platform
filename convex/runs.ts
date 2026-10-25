@@ -9,6 +9,8 @@ export const createRun = mutation({
     targetType: v.union(v.literal("software"), v.literal("esp32")),
     maxAttempts: v.number(),
     modelName: v.string(),
+    sessionId: v.optional(v.string()),
+    sessionTurn: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     const runId = await ctx.db.insert("runs", {
@@ -19,6 +21,8 @@ export const createRun = mutation({
       attempts: 0,
       maxAttempts: args.maxAttempts,
       modelName: args.modelName,
+      sessionId: args.sessionId,
+      sessionTurn: args.sessionTurn,
       createdAt: new Date().toISOString(),
     });
     return runId;
@@ -64,5 +68,17 @@ export const listRuns = query({
   args: {},
   handler: async (ctx) => {
     return await ctx.db.query("runs").order("desc").take(50);
+  },
+});
+
+// Query: List runs for a specific continuous workspace session
+export const listRunsBySession = query({
+  args: { sessionId: v.string() },
+  handler: async (ctx, args) => {
+    return await ctx.db
+      .query("runs")
+      .withIndex("by_sessionId", (q) => q.eq("sessionId", args.sessionId))
+      .order("asc")
+      .collect();
   },
 });

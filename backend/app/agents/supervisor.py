@@ -164,8 +164,17 @@ def supervisor_node(state: CrewlineState) -> CrewlineState:
             llm = get_llm_client(state.get("model_name") or settings.PLANNER_MODEL)
             tree_text = codebase_ctx.get("ascii_tree", "")
             symbols_text = codebase_ctx.get("symbols_summary", "")
+            history_items = state.get("conversation_history", [])
+            history_block = ""
+            if history_items:
+                history_block = "PRIOR CONVERSATION TURNS IN THIS WORKSPACE:\n"
+                for item in history_items:
+                    history_block += f"- Turn {item.get('turn')}: '{item.get('prompt')}' -> Result: {item.get('status')}\n"
+                history_block += "\n"
+
             prompt = (
-                f"TASK OBJECTIVE:\n{task_desc}\n\n"
+                f"{history_block}"
+                f"CURRENT TASK OBJECTIVE:\n{task_desc}\n\n"
                 f"REPOSITORY FILE TREE:\n{tree_text}\n\n"
                 f"CODEBASE SYMBOLS (AST):\n{symbols_text}\n\n"
                 f"RELEVANT CODE FILES:\n{formatted_context}\n\n"

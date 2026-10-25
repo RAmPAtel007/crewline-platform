@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import { Id } from "convex/_generated/dataModel";
@@ -8,23 +8,37 @@ import { Id } from "convex/_generated/dataModel";
 import { RunList } from "@/components/RunList";
 import type { RunItem } from "@/components/RunList";
 import { WorkflowCanvas } from "@/components/canvas/WorkflowCanvas";
-import { CenterPromptHero } from "@/components/canvas/CenterPromptHero";
+import { WorkspaceHeader } from "@/components/canvas/WorkspaceHeader";
+import { PersistentCommandBar } from "@/components/canvas/PersistentCommandBar";
 import { NodeInspectorDrawer } from "@/components/canvas/NodeInspectorDrawer";
-import { X, History } from "lucide-react";
+import { X, History, Sparkles, FolderCode } from "lucide-react";
 
 export default function DashboardPage() {
+  const [activeRepo, setActiveRepo] = useState<string>("toy_repos/math_calculator");
+  const [sessionId, setSessionId] = useState<string>(() => `sess-${Math.random().toString(36).substring(2, 9)}`);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
-  const [isComposingNewTask, setIsComposingNewTask] = useState<boolean>(false);
   const [isHistoryDrawerOpen, setIsHistoryDrawerOpen] = useState<boolean>(false);
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
   // 1. Real-Time Query: List of all runs
   const rawRuns = useQuery(api.runs.listRuns);
   const runs = (rawRuns || []) as unknown as RunItem[];
 
-  // Select active run (or first run if none selected and not composing new)
-  const activeRunId = selectedRunId || (runs.length > 0 && !isComposingNewTask ? runs[0]._id : null);
-  const selectedRun = runs.find((r) => r._id === activeRunId) || (runs.length > 0 && !isComposingNewTask ? runs[0] : null);
+  // Filter runs belonging to the current session (or fallback to latest)
+  const sessionRuns = runs.filter((r: any) => r.sessionId === sessionId);
+  const activeRunsPool = sessionRuns.length > 0 ? sessionRuns : runs;
+
+  // Active run selection: prefer explicitly selected, or most recent run in pool
+  const activeRunId = selectedRunId || (activeRunsPool.length > 0 ? activeRunsPool[0]._id : null);
+  const selectedRun = runs.find((r) => r._id === activeRunId) || (activeRunsPool.length > 0 ? activeRunsPool[0] : null);
+
+  // If a run is active, sync activeRepo to its repoUrl
+  useEffect(() => {
+    if (selectedRun?.repoUrl && selectedRun.repoUrl !== activeRepo) {
+      setActiveRepo(selectedRun.repoUrl);
+    }
+  }, [selectedRun?.repoUrl]);
 
   // 2. Real-Time Query: Step telemetry for the active run
   const rawSteps = useQuery(
@@ -33,45 +47,53 @@ export default function DashboardPage() {
   );
   const steps = (rawSteps || []) as any[];
 
-  // Launch Task handler
-  const handleLaunchTask = async (
-    taskDescription: string,
-    repoPath: string,
-    targetType: "software" | "esp32",
-    maxAttempts: number
-  ) => {
+  // Submit Prompt Handler (Continuous Multi-Turn)
+  const handlePromptSubmit = async (promptText: string) => {
+    setIsSubmitting(true);
     const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || "http://127.0.0.1:8000";
 
-    const res = await fetch(`${backendUrl}/api/tasks`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        repo_path_or_url: repoPath.trim(),
-        task_description: taskDescription.trim(),
-        target_type: targetType,
-        max_attempts: Number(maxAttempts),
-        background: true,
-      }),
-    });
+    try {
+      const res = await fetch(`${backendUrl}/api/tasks`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          repo_path_or_url: activeRepo.trim(),
+          task_description: promptText.trim(),
+          target_type: selectedRun?.targetType || "software",
+          max_attempts: 3,
+          background: true,
+          session_id: sessionId,
+        }),
+      });
 
-    if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.detail || "Failed to launch autonomous task.");
-    }
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.detail || "Failed to launch autonomous task.");
+      }
 
-    const data = await res.json();
-    setIsComposingNewTask(false);
-    if (data.convex_run_id) {
-      setSelectedRunId(data.convex_run_id);
+      const data = await res.json();
+      if (data.convex_run_id) {
+        setSelectedRunId(data.convex_run_id);
+      }
+    } catch (err: any) {
+      console.error("Task submission error:", err);
+      alert(err.message || "Failed to execute prompt.");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
-  // Find active node object for the inspector drawer
+  // Start a fresh new session
+  const handleNewSession = () => {
+    const newSess = `sess-${Math.random().toString(36).substring(2, 9)}`;
+    setSessionId(newSess);
+    setSelectedRunId(null);
+    setSelectedNodeId(null);
+  };
+
+  // Active Node Resolution for Slide-over Inspector
   const activeNodeData = selectedNodeId ? (
-    // Look up in steps or synthesize from run
     (() => {
-      // Return a placeholder or the selected node from canvas
-      const step = steps.find((s) => s.nodeName === selectedNodeId || `node_${s.nodeName}` === selectedNodeId);
       if (selectedNodeId === "node_indexer" || selectedNodeId === "indexer") {
         const idxStep = steps.find((s) => s.nodeName === "codebase_indexer");
         return {
@@ -184,52 +206,74 @@ export default function DashboardPage() {
     })()
   ) : null;
 
-  const isDocked = Boolean(selectedRun && !isComposingNewTask);
+  const isRunning = isSubmitting || selectedRun?.status === "RUNNING";
+  const turnCount = sessionRuns.length > 0 ? sessionRuns.length : (runs.length > 0 ? 1 : 0);
 
   return (
     <div className="h-screen w-screen flex flex-col bg-slate-50 overflow-hidden font-sans relative">
-      {/* 1. Header / Center Prompt (Animates smoothly between Center & Top) */}
-      <CenterPromptHero
-        isDocked={isDocked}
-        activeTaskDescription={selectedRun?.taskDescription}
-        activeRepoUrl={selectedRun?.repoUrl}
+      {/* 1. Top Workspace Header (Persistent Project & Session Context) */}
+      <WorkspaceHeader
+        activeRepo={activeRepo}
+        sessionId={sessionId}
+        turnCount={turnCount}
         activeStatus={selectedRun?.status}
-        attempts={selectedRun?.attempts}
-        maxAttempts={selectedRun?.maxAttempts}
         totalRuns={runs.length}
-        onLaunchTask={handleLaunchTask}
-        onNewTaskClick={() => {
-          setIsComposingNewTask(true);
-          setSelectedNodeId(null);
-        }}
         onOpenHistory={() => setIsHistoryDrawerOpen(true)}
+        onNewSession={handleNewSession}
       />
 
-      {/* 2. Main n8n Workflow Canvas */}
-      <div className="flex-1 w-full h-full relative pt-12">
-        <WorkflowCanvas
-          run={selectedRun}
-          steps={steps}
-          selectedNodeId={selectedNodeId}
-          onSelectNode={(nodeId) => setSelectedNodeId(nodeId)}
-        />
+      {/* 2. Main Visual Canvas Area */}
+      <div className="flex-1 w-full h-full relative pt-12 pb-32">
+        {selectedRun ? (
+          <WorkflowCanvas
+            run={selectedRun}
+            steps={steps}
+            selectedNodeId={selectedNodeId}
+            onSelectNode={(nodeId) => setSelectedNodeId(nodeId)}
+          />
+        ) : (
+          <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center text-slate-500 n8n-canvas-bg">
+            <div className="w-14 h-14 rounded-2xl bg-white border border-slate-200/90 shadow-sm flex items-center justify-center mb-4">
+              <Sparkles className="w-7 h-7 text-blue-600" />
+            </div>
+            <h2 className="text-xl font-bold text-slate-800 mb-1.5">
+              Workspace Ready: <span className="font-mono text-blue-600">{activeRepo}</span>
+            </h2>
+            <p className="text-xs text-slate-500 max-w-md mb-6 leading-relaxed">
+              Type your task in the command bar below to begin. Crewline will explore the codebase, spawn agents, and continuously work in this repository.
+            </p>
+          </div>
+        )}
       </div>
 
-      {/* 3. Slide-Over Node Inspector Drawer */}
+      {/* 3. Permanent Bottom Command Bar (Claude / Cursor Style Multi-Turn) */}
+      <PersistentCommandBar
+        activeRepo={activeRepo}
+        onChangeRepo={(newRepo) => {
+          setActiveRepo(newRepo);
+          handleNewSession();
+        }}
+        isRunning={isRunning}
+        activeStatus={selectedRun?.status}
+        turnCount={turnCount}
+        onSubmitPrompt={handlePromptSubmit}
+      />
+
+      {/* 4. Slide-Over Node Inspector Drawer */}
       <NodeInspectorDrawer
         node={activeNodeData}
         run={selectedRun}
         onClose={() => setSelectedNodeId(null)}
       />
 
-      {/* 4. Slide-Over Run History Drawer */}
+      {/* 5. Slide-Over Runs & Turns History Drawer */}
       {isHistoryDrawerOpen && (
         <div className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-xs animate-in fade-in duration-150">
           <div className="w-80 sm:w-96 bg-white border-l border-slate-200 h-full shadow-2xl flex flex-col animate-in slide-in-from-right duration-200">
             <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
               <div className="flex items-center gap-2">
                 <History className="w-4 h-4 text-blue-600" />
-                <h3 className="font-bold text-slate-800 text-sm">Task Run History</h3>
+                <h3 className="font-bold text-slate-800 text-sm">Turns & History</h3>
                 <span className="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[11px] font-bold">
                   {runs.length}
                 </span>
@@ -248,7 +292,6 @@ export default function DashboardPage() {
                 selectedRunId={activeRunId}
                 onSelectRun={(id) => {
                   setSelectedRunId(id);
-                  setIsComposingNewTask(false);
                   setIsHistoryDrawerOpen(false);
                   setSelectedNodeId(null);
                 }}

@@ -22,9 +22,13 @@ export default defineSchema({
     errorMessage: v.optional(v.string()),
     totalCost: v.optional(v.number()),
     totalTokens: v.optional(v.number()),
+    sessionId: v.optional(v.string()),
+    sessionTurn: v.optional(v.number()),
     createdAt: v.string(),
     completedAt: v.optional(v.string()),
-  }).index("by_status", ["status"]),
+  })
+    .index("by_status", ["status"])
+    .index("by_sessionId", ["sessionId"]),
 
   steps: defineTable({
     runId: v.id("runs"),
