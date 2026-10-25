@@ -38,21 +38,21 @@ interface CenterPromptHeroProps {
 
 const STARTER_PROMPTS = [
   {
-    icon: "🐼",
-    title: "Multi-Agent Landing Page",
-    task: "Build an interactive HTML landing page with a hero picture of a futuristic robot, styling, and navigation",
+    icon: "🌐",
+    title: "Responsive Web Dashboard",
+    task: "Build a responsive web dashboard with modern cards, responsive layout, and clean typography",
     repo: "toy_repos/math_calculator",
   },
   {
-    icon: "🧮",
-    title: "Fix Math Calculator Bug",
-    task: "Fix the divide function in calc.py to properly divide a by b and raise ValueError('Cannot divide by zero') when b is 0",
+    icon: "🧪",
+    title: "Add Unit Test Suite",
+    task: "Analyze the core modules in this repository and add comprehensive unit tests with edge-case coverage",
     repo: "toy_repos/math_calculator",
   },
   {
     icon: "🔒",
     title: "Security & Auth Audit",
-    task: "Refactor auth_token.py to enforce expiration checks and prevent expired tokens from bypassing verification",
+    task: "Scan the codebase to enforce token expiration checks, validate inputs, and prevent unauthorized bypass",
     repo: "toy_repos/math_calculator",
   },
 ];
