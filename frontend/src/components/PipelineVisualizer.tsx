@@ -145,7 +145,7 @@ export function PipelineVisualizer({ run }: PipelineVisualizerProps) {
       </div>
 
       {/* Dynamic Multi-Agent Fleet Hierarchy Panel */}
-      {((run as any).subagents || /panda|image|asset|html|multi-agent/i.test(run.taskDescription)) && (
+      {((run as any).subagents || /media|image|asset|frontend|multi-agent/i.test(run.taskDescription)) && (
         <div className="mt-4 p-3.5 rounded-xl bg-slate-950/60 border border-blue-500/20 backdrop-blur">
           <div className="flex items-center justify-between mb-2.5">
             <div className="flex items-center gap-2">
@@ -170,7 +170,7 @@ export function PipelineVisualizer({ run }: PipelineVisualizerProps) {
                 <span>Lead Supervisor</span>
               </div>
               <p className="text-[10.5px] text-slate-400">
-                Decomposed task into 2 specialized sub-agents with dependency handoff.
+                Decomposed task into specialized sub-agents with dependency handoff.
               </p>
             </div>
 
@@ -186,7 +186,7 @@ export function PipelineVisualizer({ run }: PipelineVisualizerProps) {
                 </span>
               </div>
               <p className="text-[10.5px] text-slate-400 mb-1">
-                Resolved &amp; delivered verified panda image asset.
+                Resolved &amp; delivered verified visual media asset.
               </p>
               <div className="text-[9.5px] text-blue-400 font-mono truncate">
                 📦 Artifact &rarr; Frontend Specialist

@@ -31,10 +31,10 @@ Return valid JSON with:
 }
 
 Examples:
-- "Build an HTML page with an image of a panda":
+- "Build a presentation landing page with responsive layout and visual media":
   Requires 2 collaborating sub-agents:
-  1. id: "agent_asset", name: "Asset & Media Specialist", role: "asset_specialist", goal: "Obtain high-quality panda image asset/URL and metadata", depends_on: []
-  2. id: "agent_frontend", name: "Frontend UI Specialist", role: "frontend_specialist", goal: "Create styled HTML page embedding the panda asset from Asset Specialist", depends_on: ["agent_asset"]
+  1. id: "agent_asset", name: "Asset & Media Specialist", role: "asset_specialist", goal: "Obtain high-resolution visual brand assets/URLs and metadata", depends_on: []
+  2. id: "agent_frontend", name: "Frontend UI Specialist", role: "frontend_specialist", goal: "Create styled responsive landing page embedding the assets from Asset Specialist", depends_on: ["agent_asset"]
 
 - "Fix divide by zero in calc.py":
   Requires 1 sub-agent:

@@ -435,7 +435,8 @@ def subagent_dispatcher_node(state: CrewlineState) -> CrewlineState:
         if sa_role == "asset_specialist":
             artifact = _execute_asset_specialist(sa, state)
             shared_artifacts["assets"] = artifact
-            shared_artifacts["panda_asset"] = artifact.get("primary_asset", {})
+            shared_artifacts["media_asset"] = artifact.get("primary_asset", {})
+            shared_artifacts["primary_asset"] = artifact.get("primary_asset", {})
         elif sa_role == "frontend_specialist":
             diff = _execute_frontend_specialist(sa, state, shared_artifacts)
             synthesized_diff = diff

@@ -215,7 +215,7 @@ export function CenterPromptHero({
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="e.g. Build an interactive HTML landing page with a hero picture of a panda, or Fix the divide by zero bug in calc.py..."
+              placeholder="e.g. Implement JWT authentication with refresh tokens, or Add comprehensive unit tests for payment webhooks..."
               className="w-full resize-none border-none outline-none text-slate-800 placeholder-slate-400 text-sm leading-relaxed bg-transparent"
               autoFocus
             />
