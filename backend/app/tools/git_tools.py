@@ -175,15 +175,22 @@ def apply_diff_python_fallback(repo_path: Path, patch_str: str) -> Tuple[bool, s
                 if i < len(lines) and (lines[i].startswith("+++ b/") or lines[i].startswith("+++ ")):
                     target_rel = lines[i].split(" ", 1)[1].lstrip("b/").strip()
                     target_file = (repo_path / target_rel).resolve()
-                    # Collect added lines
                     i += 1
-                    while i < len(lines) and not lines[i].startswith("@@"):
-                        i += 1
-                    i += 1
-                    new_lines = []
                     while i < len(lines) and not lines[i].startswith("@@") and not lines[i].startswith("diff --git"):
-                        if lines[i].startswith("+"):
-                            new_lines.append(lines[i][1:])
+                        i += 1
+                    if i < len(lines) and lines[i].startswith("@@"):
+                        i += 1
+                    new_lines = []
+                    while i < len(lines) and not lines[i].startswith("diff --git") and not lines[i].startswith("--- "):
+                        cl = lines[i]
+                        if cl.startswith("@@"):
+                            i += 1
+                            continue
+                        if cl.startswith("+"):
+                            new_lines.append(cl[1:])
+                        elif not cl.startswith("-"):
+                            # LLM omitted leading '+', but lines belong to this new file
+                            new_lines.append(cl)
                         i += 1
                     target_file.parent.mkdir(parents=True, exist_ok=True)
                     target_file.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
@@ -270,6 +277,33 @@ def apply_unified_diff(repo_path: str, patch_str: str) -> Tuple[bool, str]:
         if header_match:
             path_a, path_b = header_match.group(1), header_match.group(2)
             patch_str = f"diff --git a/{path_a} b/{path_b}\n" + patch_str
+
+    # Normalize new file hunks if LLM omitted leading '+'
+    if "--- /dev/null" in patch_str:
+        norm_lines = []
+        in_new_file = False
+        in_hunk = False
+        for pline in patch_str.splitlines():
+            if pline.startswith("--- /dev/null"):
+                in_new_file = True
+                norm_lines.append(pline)
+            elif in_new_file and (pline.startswith("+++ b/") or pline.startswith("+++ ")):
+                norm_lines.append(pline)
+            elif in_new_file and pline.startswith("@@"):
+                in_hunk = True
+                norm_lines.append(pline)
+            elif in_new_file and in_hunk:
+                if pline.startswith("diff --git") or pline.startswith("--- "):
+                    in_new_file = False
+                    in_hunk = False
+                    norm_lines.append(pline)
+                elif not pline.startswith("+") and not pline.startswith("-"):
+                    norm_lines.append("+" + pline)
+                else:
+                    norm_lines.append(pline)
+            else:
+                norm_lines.append(pline)
+        patch_str = "\n".join(norm_lines) + "\n"
 
     # 1. Standard git apply with whitespace fix
     proc = subprocess.run(

@@ -233,10 +233,18 @@ export function WorkflowCanvas({
           const subStartX = turnCenterX - totalSubWidth / 2;
 
           subagentsList.forEach((sa, i) => {
-            const subStep = stepMap.get(`subagent:${sa.id}`) || stepMap.get(sa.id);
+            const subStep =
+              stepMap.get(`subagent:${sa.id}`) ||
+              stepMap.get(`subagent:${sa.role}`) ||
+              stepMap.get(sa.id) ||
+              stepMap.get(sa.role);
+
             let saStatus: CanvasNodeData["status"] = "idle";
-            if (subStep?.status === "completed") saStatus = "completed";
-            else if (isDone && isCurrentRunActive && !coderStep) saStatus = "running";
+            if (subStep?.status === "completed" || Boolean(coderStep)) {
+              saStatus = "completed";
+            } else if (subStep?.status === "running" || (isDone && isCurrentRunActive && !coderStep)) {
+              saStatus = "running";
+            }
 
             const posX = subStartX + i * subSpacing;
             const saNode: CanvasNodeData = {

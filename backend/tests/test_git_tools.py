@@ -41,3 +41,22 @@ def test_apply_diff_and_rollback():
         rollback_success, msg = rollback_repo(tmpdir, commit_sha)
         assert rollback_success is True
         assert test_file.read_text(encoding="utf-8") == "def run():\n    return False\n"
+
+
+def test_apply_diff_new_file_without_plus_prefix():
+    """Verify that new files without leading '+' (common LLM essay output) are preserved."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        ensure_git_repo(tmpdir)
+        new_file_patch = """diff --git a/essay.txt b/essay.txt
+--- /dev/null
++++ b/essay.txt
+@@ -0,0 +1,3 @@
+The cow is a gentle domestic animal.
+It provides nourishing milk and helps in agriculture.
+Cows are respected in many cultures.
+"""
+        success, err = apply_unified_diff(tmpdir, new_file_patch)
+        assert success is True, f"Failed: {err}"
+        written = (Path(tmpdir) / "essay.txt").read_text(encoding="utf-8")
+        assert "The cow is a gentle domestic animal." in written
+        assert "Cows are respected in many cultures." in written
