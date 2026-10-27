@@ -18,11 +18,24 @@ export function ApprovalBanner({ run }: ApprovalBannerProps) {
     return null;
   }
 
-  const isPushApproval = (run.errorMessage || "").toLowerCase().includes("push");
-  const isDeleteApproval = (run.errorMessage || "").toLowerCase().includes("delete") || 
-                           (run.errorMessage || "").toLowerCase().includes("remove") ||
-                           (run.taskDescription || "").toLowerCase().includes("delete file") ||
-                           (run.taskDescription || "").toLowerCase().includes("remove file");
+  const errorLower = (run.errorMessage || "").toLowerCase();
+  const descLower = (run.taskDescription || "").toLowerCase();
+
+  const isPushApproval = errorLower.includes("push") || descLower.includes("push");
+  const isDeleteApproval =
+    errorLower.includes("delete") ||
+    errorLower.includes("remove") ||
+    errorLower.includes("wipe") ||
+    descLower.includes("delete") ||
+    descLower.includes("remove") ||
+    descLower.includes("wipe");
+
+  const isDeleteAll =
+    errorLower.includes("all files") ||
+    errorLower.includes("files and folders") ||
+    descLower.includes("delete all") ||
+    descLower.includes("all files and folders") ||
+    descLower.includes("empty");
 
   const handleResolve = async (action: "approve" | "reject") => {
     setLoadingAction(action);
@@ -56,147 +69,173 @@ export function ApprovalBanner({ run }: ApprovalBannerProps) {
     }
   };
 
+  const colorConfig = isDeleteApproval
+    ? {
+        cardBg: "bg-rose-50/90 border-rose-200",
+        iconWrap: "bg-rose-100 text-rose-600 border-rose-200",
+        title: "text-rose-900",
+        badge: "bg-rose-100/90 text-rose-700 border-rose-300",
+        innerBox: "bg-white/80 border-rose-200/70 text-slate-800",
+        borderDivider: "border-rose-200/80",
+        btnApprove: "bg-rose-600 hover:bg-rose-700 text-white shadow-rose-600/20",
+      }
+    : isPushApproval
+    ? {
+        cardBg: "bg-indigo-50/90 border-indigo-200",
+        iconWrap: "bg-indigo-100 text-indigo-600 border-indigo-200",
+        title: "text-indigo-900",
+        badge: "bg-indigo-100/90 text-indigo-700 border-indigo-300",
+        innerBox: "bg-white/80 border-indigo-200/70 text-slate-800",
+        borderDivider: "border-indigo-200/80",
+        btnApprove: "bg-indigo-600 hover:bg-indigo-700 text-white shadow-indigo-600/20",
+      }
+    : {
+        cardBg: "bg-amber-50/90 border-amber-200",
+        iconWrap: "bg-amber-100 text-amber-600 border-amber-200",
+        title: "text-amber-900",
+        badge: "bg-amber-100/90 text-amber-700 border-amber-300",
+        innerBox: "bg-white/80 border-amber-200/70 text-slate-800",
+        borderDivider: "border-amber-200/80",
+        btnApprove: "bg-emerald-600 hover:bg-emerald-700 text-white shadow-emerald-600/20",
+      };
+
   return (
-    <div className={`mx-5 my-4 p-4 rounded-xl border shadow-lg ${
-      isDeleteApproval 
-        ? "border-rose-500/40 bg-rose-950/20 shadow-rose-950/30"
-        : isPushApproval
-        ? "border-indigo-500/40 bg-indigo-950/20 shadow-indigo-950/30"
-        : "border-amber-500/40 bg-amber-950/20 shadow-amber-950/30"
-    }`}>
-      <div className="flex flex-col gap-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <div className={`w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 ${
-              isDeleteApproval
-                ? "bg-rose-500/20 border-rose-500/30 text-rose-400"
-                : isPushApproval
-                ? "bg-indigo-500/20 border-indigo-500/30 text-indigo-400"
-                : "bg-amber-500/20 border-amber-500/30 text-amber-400"
-            }`}>
-              {isDeleteApproval ? (
-                <Trash2 className="w-5 h-5 animate-pulse text-rose-400" />
-              ) : (
-                <ShieldAlert className="w-5 h-5 animate-pulse" />
-              )}
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className={`text-xs font-bold uppercase tracking-wider ${
-                  isDeleteApproval ? "text-rose-400" : isPushApproval ? "text-indigo-400" : "text-amber-400"
-                }`}>
-                  {isDeleteApproval
-                    ? "Destructive File Deletion Request"
-                    : isPushApproval
-                    ? "Remote Repository Push Confirmation"
-                    : "Human-in-the-Loop Review Required"}
-                </span>
-                <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold border ${
-                  isDeleteApproval
-                    ? "bg-rose-500/20 text-rose-300 border-rose-500/30"
-                    : isPushApproval
-                    ? "bg-indigo-500/20 text-indigo-300 border-indigo-500/30"
-                    : "bg-amber-500/20 text-amber-300 border-amber-500/30"
-                }`}>
-                  {isDeleteApproval ? "Confirm Deletion" : isPushApproval ? "Push Gate" : "High Risk"}
-                </span>
-              </div>
-              <p className="text-xs text-slate-200 mt-1 font-mono leading-relaxed">
-                {run.errorMessage || (
-                  isDeleteApproval
-                    ? "Are you sure you want to delete this file? User confirmation is required before proceeding."
-                    : "The agent generated changes that require your confirmation before proceeding."
-                )}
-              </p>
-            </div>
+    <div className={`w-full rounded-2xl border p-4.5 shadow-sm transition-all ${colorConfig.cardBg}`}>
+      <div className="flex flex-col gap-3">
+        {/* Header: Icon + Title + Badge */}
+        <div className="flex items-start gap-3">
+          <div
+            className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 shadow-2xs ${colorConfig.iconWrap}`}
+          >
+            {isDeleteApproval ? (
+              <Trash2 className="w-4.5 h-4.5 animate-pulse" />
+            ) : (
+              <ShieldAlert className="w-4.5 h-4.5 animate-pulse" />
+            )}
           </div>
 
-          <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
-            <button
-              onClick={() => handleResolve("reject")}
-              disabled={loadingAction !== null}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900/60 hover:bg-slate-800 text-slate-300 hover:text-white text-xs font-medium transition cursor-pointer disabled:opacity-50"
-            >
-              {loadingAction === "reject" ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <XCircle className="w-3.5 h-3.5 text-slate-400" />
-              )}
-              {isDeleteApproval ? "Cancel & Keep File" : isPushApproval ? "Cancel Push" : "Reject & Revert"}
-            </button>
-
-            <button
-              onClick={() => handleResolve("approve")}
-              disabled={loadingAction !== null}
-              className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-white text-xs font-semibold shadow-md transition cursor-pointer disabled:opacity-50 ${
-                isDeleteApproval
-                  ? "bg-rose-600 hover:bg-rose-500 shadow-rose-600/20"
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className={`text-xs font-bold uppercase tracking-wider ${colorConfig.title}`}>
+                {isDeleteApproval
+                  ? isDeleteAll
+                    ? "Full Repository Wipe Request"
+                    : "Destructive File Deletion Request"
                   : isPushApproval
-                  ? "bg-indigo-600 hover:bg-indigo-500 shadow-indigo-600/20"
-                  : "bg-emerald-600 hover:bg-emerald-500 shadow-emerald-600/20"
-              }`}
-            >
-              {loadingAction === "approve" ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <CheckCircle2 className="w-3.5 h-3.5 text-white/90" />
-              )}
-              {isDeleteApproval
-                ? "Yes, Delete File"
-                : isPushApproval
-                ? `Approve & Push to ${branchChoice === "custom" ? customBranch : "main"}`
-                : "Approve & Apply"}
-            </button>
+                  ? "Remote Repository Push Confirmation"
+                  : "Human-in-the-Loop Review Required"}
+              </span>
+              <span className={`px-2 py-0.5 rounded-md text-[10px] font-mono font-bold border ${colorConfig.badge}`}>
+                {isDeleteApproval ? "Confirm Deletion" : isPushApproval ? "Push Gate" : "High Risk"}
+              </span>
+            </div>
+
+            {/* Content card with high contrast text */}
+            <div className={`mt-2 p-3 rounded-xl border shadow-2xs leading-relaxed text-xs ${colorConfig.innerBox}`}>
+              <p className="font-medium text-slate-800 break-words">
+                {run.errorMessage ||
+                  (isDeleteApproval
+                    ? "Are you sure you want to delete these files? Human approval is required before permanently deleting."
+                    : "The agent generated high-risk changes that require your approval before proceeding.")}
+              </p>
+            </div>
           </div>
         </div>
 
         {/* Dynamic Branch Selection for Remote Push */}
         {isPushApproval && (
-          <div className="pt-3 border-t border-indigo-500/20 flex flex-wrap items-center gap-3 text-xs">
-            <span className="text-slate-400 font-mono flex items-center gap-1.5">
-              <GitBranch className="w-3.5 h-3.5 text-indigo-400" />
-              Select Target Branch:
+          <div className={`pt-3 border-t ${colorConfig.borderDivider} flex flex-col gap-2`}>
+            <span className="text-slate-700 font-semibold text-[11px] flex items-center gap-1.5">
+              <GitBranch className="w-3.5 h-3.5 text-indigo-600" />
+              Target Remote Branch:
             </span>
-            <div className="flex items-center gap-2 bg-slate-950/60 p-1 rounded-lg border border-slate-800">
-              <button
-                type="button"
-                onClick={() => setBranchChoice("main")}
-                className={`px-2.5 py-1 rounded text-xs font-mono transition cursor-pointer ${
-                  branchChoice === "main"
-                    ? "bg-indigo-600 text-white font-semibold shadow-sm"
-                    : "text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                main branch
-              </button>
-              <button
-                type="button"
-                onClick={() => setBranchChoice("custom")}
-                className={`px-2.5 py-1 rounded text-xs font-mono transition cursor-pointer ${
-                  branchChoice === "custom"
-                    ? "bg-indigo-600 text-white font-semibold shadow-sm"
-                    : "text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                Other / Feature Branch
-              </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-white shadow-2xs">
+                <button
+                  type="button"
+                  onClick={() => setBranchChoice("main")}
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition cursor-pointer ${
+                    branchChoice === "main"
+                      ? "bg-indigo-600 text-white font-semibold shadow-xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  main branch
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBranchChoice("custom")}
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition cursor-pointer ${
+                    branchChoice === "custom"
+                      ? "bg-indigo-600 text-white font-semibold shadow-xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  Custom Branch
+                </button>
+              </div>
+              {branchChoice === "custom" && (
+                <input
+                  type="text"
+                  value={customBranch}
+                  onChange={(e) => setCustomBranch(e.target.value)}
+                  placeholder="branch name (e.g. feature/my-patch)"
+                  className="flex-1 min-w-[180px] px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-indigo-500 shadow-2xs"
+                />
+              )}
             </div>
-            {branchChoice === "custom" && (
-              <input
-                type="text"
-                value={customBranch}
-                onChange={(e) => setCustomBranch(e.target.value)}
-                placeholder="branch name (e.g. feature/my-patch)"
-                className="px-2.5 py-1 rounded bg-slate-900 border border-indigo-500/40 text-xs font-mono text-indigo-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-              />
-            )}
           </div>
         )}
+
+        {/* Action Buttons Row */}
+        <div className={`pt-2.5 border-t ${colorConfig.borderDivider} flex items-center justify-end gap-2.5 flex-wrap`}>
+          <button
+            onClick={() => handleResolve("reject")}
+            disabled={loadingAction !== null}
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-2xs hover:border-slate-300 transition cursor-pointer disabled:opacity-50"
+          >
+            {loadingAction === "reject" ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-500" />
+            ) : (
+              <XCircle className="w-3.5 h-3.5 text-slate-400" />
+            )}
+            <span>
+              {isDeleteApproval
+                ? isDeleteAll
+                  ? "Cancel & Keep Files"
+                  : "Cancel & Keep File"
+                : isPushApproval
+                ? "Cancel Push"
+                : "Reject & Revert"}
+            </span>
+          </button>
+
+          <button
+            onClick={() => handleResolve("approve")}
+            disabled={loadingAction !== null}
+            className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold shadow-sm hover:shadow transition cursor-pointer disabled:opacity-50 ${colorConfig.btnApprove}`}
+          >
+            {loadingAction === "approve" ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <CheckCircle2 className="w-3.5 h-3.5 text-white/90" />
+            )}
+            <span>
+              {isDeleteApproval
+                ? isDeleteAll
+                  ? "Yes, Delete All"
+                  : "Yes, Delete File"
+                : isPushApproval
+                ? `Approve & Push (${branchChoice === "custom" && customBranch.trim() ? customBranch.trim() : "main"})`
+                : "Approve & Apply"}
+            </span>
+          </button>
+        </div>
       </div>
 
       {actionError && (
-        <div className="mt-3 flex items-center gap-2 text-xs text-rose-400 bg-rose-950/40 p-2 rounded-lg border border-rose-500/20 font-mono">
-          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+        <div className="mt-3 flex items-start gap-2 text-xs text-rose-700 bg-rose-100/90 p-2.5 rounded-xl border border-rose-300 font-medium">
+          <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
           <span>{actionError}</span>
         </div>
       )}

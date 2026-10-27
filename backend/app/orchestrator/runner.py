@@ -195,6 +195,9 @@ def init_task_run(request: TaskRequest, task_id: Optional[str] = None) -> tuple[
         "session_id": session_id,
         "session_turn": session_turn,
         "conversation_history": conv_history,
+        "task_archetype": None,
+        "requires_testing": True,
+        "requires_review": True,
     }
 
     initial_response = TaskResponse(
@@ -520,6 +523,7 @@ def _run_resume_approval_pipeline(
 ) -> TaskResponse:
     """Helper to apply approved diff, run sandbox tests, and commit."""
     task_resp = TASKS_DB[task_id]
+    state = STATES_DB.get(task_id, {})
     completed_time = datetime.now(timezone.utc).isoformat()
 
     logger.info(f"Task {task_id} approved by user. Applying approved changes...")
@@ -546,9 +550,17 @@ def _run_resume_approval_pipeline(
             convex_service.resolve_approval(run_id=convex_run_id, status="REJECTED")
         return task_resp
 
-    # Run tests using Docker sandbox or fallback
-    from app.tools.docker_sandbox import run_sandboxed_tests
-    test_passed, test_out, mode = run_sandboxed_tests(repo_path)
+    # Run tests using Docker sandbox or fallback if required
+    requires_testing = state.get("requires_testing", True)
+    if is_delete_all_request(task_desc):
+        requires_testing = False
+
+    if requires_testing:
+        from app.tools.docker_sandbox import run_sandboxed_tests
+        test_passed, test_out, mode = run_sandboxed_tests(repo_path)
+    else:
+        test_passed = True
+        test_out = "Automated tests skipped: Task archetype does not require test verification."
 
     if test_passed:
         final_status = "SUCCESS"

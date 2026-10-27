@@ -60,6 +60,7 @@ def scan_diff_security(diff_patch: str, repo_files: Optional[Dict[str, str]] = N
     issues: List[Dict[str, Any]] = []
     warnings: List[str] = []
     scanned_files: List[str] = []
+    file_additions: Dict[str, List[str]] = {}
     current_file = "unknown"
 
     lines = diff_patch.splitlines()
@@ -79,6 +80,10 @@ def scan_diff_security(diff_patch: str, repo_files: Optional[Dict[str, str]] = N
         # Only analyze additions (+)
         if not line.startswith("+") or line.startswith("+++"):
             continue
+
+        # Collect additions strictly per file for subsequent AST syntax validation
+        if current_file.endswith(".py"):
+            file_additions.setdefault(current_file, []).append(line[1:])
 
         code_line = line[1:].strip()
         if not code_line:
@@ -119,13 +124,9 @@ def scan_diff_security(diff_patch: str, repo_files: Optional[Dict[str, str]] = N
     for fname in scanned_files:
         if fname.endswith(".py"):
             file_code = repo_files.get(fname) if repo_files else None
-            # If full file content isn't in repo_files, attempt to parse the added lines snippet
+            # If full file content isn't in repo_files, only parse the added lines for THIS file
             if not file_code:
-                added_lines = [
-                    l[1:] for l in lines
-                    if l.startswith("+") and not l.startswith("+++")
-                ]
-                file_code = "\n".join(added_lines)
+                file_code = "\n".join(file_additions.get(fname, []))
 
             if file_code and file_code.strip():
                 dedented = textwrap.dedent(file_code).strip()

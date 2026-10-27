@@ -31,3 +31,6 @@ class CrewlineState(TypedDict):
     session_id: Optional[str]
     session_turn: int
     conversation_history: List[Dict[str, str]]
+    task_archetype: Optional[str]  # "content" | "software_fullstack" | "bugfix" | "workspace_management"
+    requires_testing: Optional[bool]
+    requires_review: Optional[bool]

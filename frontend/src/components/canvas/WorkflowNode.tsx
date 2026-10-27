@@ -221,7 +221,15 @@ export function WorkflowNode({ node, isSelected, onSelect, style }: WorkflowNode
               <span className="text-purple-600 font-semibold">{node.metrics.subagentsCount} Sub-Agents Branched</span>
             )}
             {node.subagentRole && (
-              <span className="text-indigo-600 capitalize">{node.subagentRole.replace("_", " ")}</span>
+              <span className="truncate max-w-[200px] inline-block">
+                {node.details?.artifacts?.api_key_status === "mock_mode_active" || node.subagentRole === "data_specialist" ? (
+                  <span className="text-amber-700 font-semibold">⚡ Add Later / Mock Stream</span>
+                ) : node.details?.artifacts?.filename ? (
+                  <span className="text-emerald-700 font-semibold">📄 {node.details.artifacts.filename}</span>
+                ) : (
+                  <span className="text-indigo-600 capitalize">{node.subagentRole.replace("_", " ")}</span>
+                )}
+              </span>
             )}
             {node.metrics?.patchApplied !== undefined && (
               <span className={node.metrics.patchApplied ? "text-emerald-600 font-semibold" : "text-rose-600 font-semibold"}>

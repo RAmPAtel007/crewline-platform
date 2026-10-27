@@ -116,12 +116,12 @@ export function WorkflowCanvas({
         });
       }
 
+      let activeParentNodeIds: string[] = [promptNode.id];
+
       // -------------------------------------------------------------
-      // NODE 2: Codebase Intelligence (Spawns on indexer start/complete)
+      // NODE 2: Codebase Intelligence (ONLY spawns if indexer executed)
       // -------------------------------------------------------------
-      const shouldShowIndexer =
-        Boolean(indexerStep) ||
-        (isCurrentRunActive && !supervisorStep && !coderStep);
+      const shouldShowIndexer = Boolean(indexerStep);
 
       if (shouldShowIndexer) {
         const isDone = Boolean(indexerStep);
@@ -147,15 +147,16 @@ export function WorkflowCanvas({
         nodeList.push(indexerNode);
         rects[indexerNode.id] = { x: turnCenterX, y: currentY, width: NODE_WIDTH, height: NODE_HEIGHT };
 
-        if (lastNodeInTurn) {
+        activeParentNodeIds.forEach((pId) => {
           connList.push({
-            fromId: lastNodeInTurn,
+            fromId: pId,
             toId: indexerNode.id,
             isActive: !isDone && isCurrentRunActive,
             isCompleted: isDone,
           });
-        }
+        });
 
+        activeParentNodeIds = [indexerNode.id];
         lastNodeInTurn = indexerNode.id;
         currentY += 140;
       }
@@ -210,15 +211,16 @@ export function WorkflowCanvas({
         nodeList.push(supervisorNode);
         rects[supervisorNode.id] = { x: turnCenterX, y: currentY, width: NODE_WIDTH, height: NODE_HEIGHT };
 
-        if (lastNodeInTurn) {
+        activeParentNodeIds.forEach((pId) => {
           connList.push({
-            fromId: lastNodeInTurn,
+            fromId: pId,
             toId: supervisorNode.id,
             isActive: !isDone && isCurrentRunActive,
             isCompleted: isDone,
           });
-        }
+        });
 
+        activeParentNodeIds = [supervisorNode.id];
         lastNodeInTurn = supervisorNode.id;
         currentY += 140;
 
@@ -267,23 +269,50 @@ export function WorkflowCanvas({
             rects[saNode.id] = { x: posX, y: currentY, width: NODE_WIDTH, height: NODE_HEIGHT };
             subagentNodeIds.push(saNode.id);
 
-            connList.push({
-              fromId: supervisorNode.id,
-              toId: saNode.id,
-              isActive: saStatus === "running",
-              isCompleted: saStatus === "completed",
-            });
+            // Wire from supervisor or dependencies
+            if (!sa.depends_on || sa.depends_on.length === 0) {
+              connList.push({
+                fromId: supervisorNode.id,
+                toId: saNode.id,
+                isActive: saStatus === "running",
+                isCompleted: saStatus === "completed",
+              });
+            } else {
+              sa.depends_on.forEach((depId: string) => {
+                const depNodeId = `run_${r._id}_subagent_${depId}`;
+                connList.push({
+                  fromId: depNodeId,
+                  toId: saNode.id,
+                  isActive: saStatus === "running",
+                  isCompleted: saStatus === "completed",
+                });
+              });
+            }
           });
 
+          // Leaf subagents that are not depended upon by any peer subagent
+          const dependedOnIds = new Set<string>();
+          subagentsList.forEach((sa) => {
+            (sa.depends_on || []).forEach((dep: string) => dependedOnIds.add(dep));
+          });
+          const leafSubagents = subagentsList.filter((sa) => !dependedOnIds.has(sa.id));
+          const leafNodeIds =
+            leafSubagents.length > 0
+              ? leafSubagents.map((sa) => `run_${r._id}_subagent_${sa.id}`)
+              : subagentNodeIds;
+
+          activeParentNodeIds = leafNodeIds;
+          lastNodeInTurn = leafNodeIds[0];
           currentY += 140;
         }
 
         // -----------------------------------------------------------
-        // NODE 4: Coder Agent (Spawns on coder start/complete)
+        // NODE 4: Single Coder Agent (ONLY if no subagents branched)
         // -----------------------------------------------------------
         const shouldShowCoder =
-          Boolean(coderStep) ||
-          (isCurrentRunActive && (Boolean(supervisorStep) || subagentNodeIds.length > 0) && !reviewerStep);
+          subagentNodeIds.length === 0 &&
+          (Boolean(coderStep) ||
+            (isCurrentRunActive && Boolean(supervisorStep) && !reviewerStep));
 
         if (shouldShowCoder) {
           const isDone = Boolean(coderStep);
@@ -309,34 +338,24 @@ export function WorkflowCanvas({
           nodeList.push(coderNode);
           rects[coderNode.id] = { x: turnCenterX, y: currentY, width: NODE_WIDTH, height: NODE_HEIGHT };
 
-          if (subagentNodeIds.length > 0) {
-            subagentNodeIds.forEach((sId) => {
-              connList.push({
-                fromId: sId,
-                toId: coderNode.id,
-                isActive: !isDone && isCurrentRunActive,
-                isCompleted: isDone,
-              });
-            });
-          } else if (lastNodeInTurn) {
+          activeParentNodeIds.forEach((pId) => {
             connList.push({
-              fromId: lastNodeInTurn,
+              fromId: pId,
               toId: coderNode.id,
               isActive: !isDone && isCurrentRunActive,
               isCompleted: isDone,
             });
-          }
+          });
 
+          activeParentNodeIds = [coderNode.id];
           lastNodeInTurn = coderNode.id;
           currentY += 140;
         }
 
         // -----------------------------------------------------------
-        // NODE 5: Security Reviewer (Spawns on reviewer start/complete)
+        // NODE 5: Security Reviewer (ONLY spawns if reviewerStep ran)
         // -----------------------------------------------------------
-        const shouldShowReviewer =
-          Boolean(reviewerStep) ||
-          (isCurrentRunActive && Boolean(coderStep) && !testerStep && !isWaitingApproval);
+        const shouldShowReviewer = Boolean(reviewerStep);
 
         if (shouldShowReviewer) {
           const isDone = Boolean(reviewerStep);
@@ -361,15 +380,16 @@ export function WorkflowCanvas({
           nodeList.push(reviewerNode);
           rects[reviewerNode.id] = { x: turnCenterX, y: currentY, width: NODE_WIDTH, height: NODE_HEIGHT };
 
-          if (lastNodeInTurn) {
+          activeParentNodeIds.forEach((pId) => {
             connList.push({
-              fromId: lastNodeInTurn,
+              fromId: pId,
               toId: reviewerNode.id,
               isActive: !isDone && isCurrentRunActive,
               isCompleted: isDone,
             });
-          }
+          });
 
+          activeParentNodeIds = [reviewerNode.id];
           lastNodeInTurn = reviewerNode.id;
           currentY += 140;
         }
@@ -403,25 +423,24 @@ export function WorkflowCanvas({
           nodeList.push(approvalNode);
           rects[approvalNode.id] = { x: turnCenterX, y: currentY, width: NODE_WIDTH, height: NODE_HEIGHT };
 
-          if (lastNodeInTurn) {
+          activeParentNodeIds.forEach((pId) => {
             connList.push({
-              fromId: lastNodeInTurn,
+              fromId: pId,
               toId: approvalNode.id,
               isActive: isWaitingApproval,
               isCompleted: isDone,
             });
-          }
+          });
 
+          activeParentNodeIds = [approvalNode.id];
           lastNodeInTurn = approvalNode.id;
           currentY += 140;
         }
 
         // -----------------------------------------------------------
-        // NODE 7: Sandbox Tester (Spawns on test execution)
+        // NODE 7: Sandbox Tester (ONLY spawns if testerStep ran)
         // -----------------------------------------------------------
-        const shouldShowTester =
-          Boolean(testerStep) ||
-          (isCurrentRunActive && Boolean(reviewerStep) && !isWaitingApproval);
+        const shouldShowTester = Boolean(testerStep);
 
         if (shouldShowTester) {
           const isDone = Boolean(testerStep);
@@ -446,15 +465,16 @@ export function WorkflowCanvas({
           nodeList.push(testerNode);
           rects[testerNode.id] = { x: turnCenterX, y: currentY, width: NODE_WIDTH, height: NODE_HEIGHT };
 
-          if (lastNodeInTurn) {
+          activeParentNodeIds.forEach((pId) => {
             connList.push({
-              fromId: lastNodeInTurn,
+              fromId: pId,
               toId: testerNode.id,
               isActive: !isDone && isCurrentRunActive,
               isCompleted: isDone,
             });
-          }
+          });
 
+          activeParentNodeIds = [testerNode.id];
           lastNodeInTurn = testerNode.id;
           currentY += 140;
         }
@@ -468,7 +488,7 @@ export function WorkflowCanvas({
             type: "outcome",
             title: isSuccess ? `Turn ${turnNumber} Verified (Passed)` : "Turn Finished",
             subtitle: isSuccess
-              ? "All sandbox tests passing"
+              ? "All execution tasks verified"
               : isRolledBack
               ? "Auto-rolled back to clean git state"
               : r.errorMessage || "Review logs",
@@ -489,14 +509,14 @@ export function WorkflowCanvas({
           nodeList.push(outcomeNode);
           rects[outcomeNode.id] = { x: turnCenterX, y: currentY, width: NODE_WIDTH, height: NODE_HEIGHT };
 
-          if (lastNodeInTurn) {
+          activeParentNodeIds.forEach((pId) => {
             connList.push({
-              fromId: lastNodeInTurn,
+              fromId: pId,
               toId: outcomeNode.id,
               isActive: false,
               isCompleted: isSuccess,
             });
-          }
+          });
 
           lastNodeInTurn = outcomeNode.id;
           currentY += 140;

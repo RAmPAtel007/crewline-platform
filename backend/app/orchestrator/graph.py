@@ -76,11 +76,23 @@ def route_tester_outcome(state: CrewlineState) -> str:
     return "trigger_rollback"
 
 
+def route_after_coder(state: CrewlineState) -> str:
+    """Routes to reviewer if review is required, otherwise directly to approval."""
+    if not state.get("requires_review", True):
+        logger.info(f"Task {state.get('task_id', 'unknown')}: requires_review is False. Skipping reviewer node.")
+        return "skip_reviewer"
+    return "proceed_to_reviewer"
+
+
 def route_approval_outcome(state: CrewlineState) -> str:
-    """Routes to END if human approval is required, otherwise proceeds to testing."""
+    """Routes to END if human approval is required, otherwise proceeds to testing or completes directly."""
     if state.get("status") == "WAITING_APPROVAL":
         logger.info(f"Task {state.get('task_id', 'unknown')} pausing for human approval.")
         return "pause_for_human"
+    if not state.get("requires_testing", True):
+        logger.info(f"Task {state.get('task_id', 'unknown')}: requires_testing is False. Finalizing with SUCCESS.")
+        state["status"] = "SUCCESS"
+        return "end_success"
     return "proceed_to_tester"
 
 
@@ -99,18 +111,28 @@ def build_crewline_graph() -> StateGraph:
     # Entry point
     workflow.set_entry_point("planner")
 
-    # Sequential edges
+    # Sequential edges with dynamic routing
     workflow.add_edge("planner", "coder")
-    workflow.add_edge("coder", "reviewer")
+
+    # Conditional routing after coder (skip reviewer on content/workspace archetypes)
+    workflow.add_conditional_edges(
+        "coder",
+        route_after_coder,
+        {
+            "proceed_to_reviewer": "reviewer",
+            "skip_reviewer": "approval",
+        }
+    )
     workflow.add_edge("reviewer", "approval")
 
-    # Conditional approval branching
+    # Conditional approval branching (skip tester on content/workspace archetypes)
     workflow.add_conditional_edges(
         "approval",
         route_approval_outcome,
         {
             "pause_for_human": END,
             "proceed_to_tester": "tester",
+            "end_success": END,
         }
     )
 
@@ -128,3 +150,4 @@ def build_crewline_graph() -> StateGraph:
     workflow.add_edge("rollback", END)
 
     return workflow.compile()
+
