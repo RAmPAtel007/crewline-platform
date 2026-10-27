@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Dict, Tuple, Optional
@@ -24,6 +25,8 @@ ALLOWED_EXTENSIONS = {
     ".ts",
     ".jsx",
     ".tsx",
+    ".html",
+    ".css",
     ".c",
     ".cpp",
     ".h",
@@ -37,6 +40,11 @@ ALLOWED_EXTENSIONS = {
     ".yaml",
     ".yml",
     ".ino",
+    ".sh",
+    ".bat",
+    ".ps1",
+    ".sql",
+    ".env",
 }
 
 
@@ -98,7 +106,12 @@ def get_repo_files(repo_path: str, max_file_size_kb: int = 100) -> Dict[str, str
 
         for file in files:
             file_path = Path(root) / file
-            if file_path.suffix.lower() in ALLOWED_EXTENSIONS or file in {"Makefile", "Dockerfile", "CMakeLists.txt", "platformio.ini"}:
+            is_allowed = (
+                file_path.suffix.lower() in ALLOWED_EXTENSIONS
+                or file in {"Makefile", "Dockerfile", "CMakeLists.txt", "platformio.ini", "Procfile", "LICENSE"}
+                or (not file_path.suffix and not file.startswith("."))
+            )
+            if is_allowed:
                 try:
                     if file_path.stat().st_size <= max_file_size_kb * 1024:
                         rel_path = file_path.relative_to(path).as_posix()
@@ -121,13 +134,22 @@ def format_files_for_prompt(files_map: Dict[str, str]) -> str:
 
 
 def _find_file_case_insensitive(repo_path: Path, rel_str: str) -> Optional[Path]:
-    """Locate file path case-insensitively on Windows."""
-    direct = (repo_path / rel_str).resolve()
+    """Locate file path case-insensitively on Windows, handling potential repo name prefix."""
+    clean_parts = Path(rel_str).parts
+    if clean_parts and clean_parts[0].lower() == repo_path.name.lower():
+        clean_rel = str(Path(*clean_parts[1:])) if len(clean_parts) > 1 else ""
+    else:
+        clean_rel = rel_str
+
+    if not clean_rel:
+        return None
+
+    direct = (repo_path / clean_rel).resolve()
     if direct.exists():
         return direct
-    parent_dir = repo_path / Path(rel_str).parent
-    if parent_dir.exists():
-        target_lower = Path(rel_str).name.lower()
+    parent_dir = (repo_path / Path(clean_rel).parent).resolve()
+    if parent_dir.exists() and parent_dir.is_dir():
+        target_lower = Path(clean_rel).name.lower()
         for f in parent_dir.iterdir():
             if f.name.lower() == target_lower:
                 return f
@@ -150,22 +172,45 @@ def apply_diff_python_fallback(repo_path: Path, patch_str: str) -> Tuple[bool, s
             if "deleted file mode" in line or line.startswith("+++ /dev/null"):
                 # Find deleted file target from previous --- a/ or diff --git line
                 del_path = None
-                for back in range(max(0, i - 3), i + 2):
+                for back in range(max(0, i - 4), i + 2):
                     if back < len(lines):
                         if lines[back].startswith("--- a/"):
                             del_path = lines[back].split("--- a/", 1)[1].strip()
                             break
                         elif lines[back].startswith("diff --git a/"):
-                            del_path = lines[back].split("diff --git a/", 1)[1].split(" ", 1)[0].strip()
+                            remainder = lines[back].split("diff --git a/", 1)[1].strip()
+                            if " b/" in remainder:
+                                del_path = remainder.split(" b/", 1)[0].strip()
+                            else:
+                                del_path = remainder.split(" ", 1)[0].strip()
                             break
                 if del_path:
+                    # Strip leading repo name if LLM included it
+                    clean_parts = Path(del_path).parts
+                    if clean_parts and clean_parts[0].lower() == repo_path.name.lower():
+                        del_path = str(Path(*clean_parts[1:])) if len(clean_parts) > 1 else ""
+
+                if del_path:
                     target_file = _find_file_case_insensitive(repo_path, del_path)
+                    if not target_file:
+                        cand = (repo_path / del_path).resolve()
+                        if cand.exists():
+                            target_file = cand
+
                     if target_file and target_file.exists():
-                        target_file.unlink()
+                        if target_file.is_file() or target_file.is_symlink():
+                            target_file.unlink()
+                        elif target_file.is_dir():
+                            shutil.rmtree(target_file, ignore_errors=True)
                         applied_any = True
-                    elif not target_file:
-                        # File is already gone
-                        applied_any = True
+
+                        # Clean up empty parent directory if left behind
+                        try:
+                            parent = target_file.parent
+                            if parent != repo_path and parent.is_dir() and not any(parent.iterdir()):
+                                parent.rmdir()
+                        except Exception:
+                            pass
                 i += 1
                 continue
 
@@ -270,6 +315,12 @@ def apply_unified_diff(repo_path: str, patch_str: str) -> Tuple[bool, str]:
     # Normalize newlines
     patch_str = patch_str.replace("\r\n", "\n") + "\n"
 
+    # Strip leading repository directory name from diff paths if present (e.g. a/New folder/file.txt -> a/file.txt)
+    repo_name = path.name
+    if repo_name:
+        patch_str = patch_str.replace(f"a/{repo_name}/", "a/")
+        patch_str = patch_str.replace(f"b/{repo_name}/", "b/")
+
     # Ensure standard diff --git header if missing
     import re
     if not patch_str.startswith("diff --git"):
@@ -369,3 +420,30 @@ def get_git_diff(repo_path: str) -> str:
         return proc.stdout.strip()
     except Exception as e:
         return f"Error retrieving git diff: {str(e)}"
+
+
+def wipe_repo_contents(repo_path: str) -> Tuple[bool, str]:
+    """
+    Completely removes all files and subdirectories from repo_path except the .git directory.
+    Stages the deletion with git add -A.
+    """
+    path = Path(repo_path).resolve()
+    if not path.exists() or not path.is_dir():
+        return False, f"Directory does not exist: {repo_path}"
+
+    deleted_count = 0
+    try:
+        for item in path.iterdir():
+            if item.name == ".git":
+                continue
+            if item.is_file() or item.is_symlink():
+                item.unlink()
+                deleted_count += 1
+            elif item.is_dir():
+                shutil.rmtree(item, ignore_errors=True)
+                deleted_count += 1
+
+        subprocess.run(["git", "add", "-A"], cwd=str(path), capture_output=True, text=True, check=True)
+        return True, f"Successfully wiped {deleted_count} items from repository."
+    except Exception as e:
+        return False, f"Failed to wipe repository: {str(e)}"

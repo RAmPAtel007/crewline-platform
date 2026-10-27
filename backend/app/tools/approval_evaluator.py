@@ -27,6 +27,17 @@ CREATE_NEW_KEYWORDS: Set[str] = {
 }
 
 
+def is_delete_all_request(task_desc: str) -> bool:
+    """Checks if user prompt requests wiping/deleting all files and folders."""
+    t = task_desc.lower()
+    return bool(
+        re.search(r"\b(delete|remove|erase|clear|wipe|clean|destroy)\s+(all|everything|all\s+the)\b", t)
+        or re.search(r"\bdelete\s+all\s+(files|folders|items|directories)\b", t)
+        or re.search(r"\bwipe\s+(?:the\s+)?(?:repository|repo|folder|workspace)\b", t)
+        or re.search(r"\b(?:empty\s+this\s+folder|folder\s+to\s+be\s+empty)\b", t)
+    )
+
+
 def evaluate_patch_risk(
     task_description: str,
     diff_patch: str,
@@ -39,11 +50,17 @@ def evaluate_patch_risk(
     Returns:
         (needs_approval: bool, reason: Optional[str])
     """
+    task_lower = task_description.lower()
+    if is_delete_all_request(task_description):
+        return True, (
+            "Are you sure you want to delete all files and folders in the repository? "
+            "Human approval is required before permanently wiping all contents."
+        )
+
     if not diff_patch:
         return False, None
 
     repo_files = repo_files or {}
-    task_lower = task_description.lower()
     has_explicit_delete = any(re.search(rf"\b{re.escape(kw)}\b", task_lower) for kw in DELETE_KEYWORDS)
     has_create_new = any(re.search(rf"\b{re.escape(kw)}\b", task_lower) for kw in CREATE_NEW_KEYWORDS)
 
@@ -65,14 +82,22 @@ def evaluate_patch_risk(
                             deleted_files.append(del_name)
                         break
                     elif b_line.startswith("diff --git a/"):
-                        del_name = b_line.split("diff --git a/", 1)[1].split(" ", 1)[0].strip()
+                        remainder = b_line.split("diff --git a/", 1)[1].strip()
+                        if " b/" in remainder:
+                            del_name = remainder.split(" b/", 1)[0].strip()
+                        else:
+                            del_name = remainder.split(" ", 1)[0].strip()
                         if del_name not in deleted_files:
                             deleted_files.append(del_name)
                         break
 
     if deleted_files or has_explicit_delete:
-        del_label = ", ".join(deleted_files) if deleted_files else "file"
-        if not deleted_files:
+        if len(deleted_files) > 3:
+            del_label = f"{len(deleted_files)} files ({', '.join(deleted_files[:3])}, ...)"
+        elif deleted_files:
+            del_label = ", ".join(deleted_files)
+        else:
+            del_label = "file"
             del_match = re.search(r"(?:delete|remove|rm|drop|erase)\s+(?:file\s+)?([a-zA-Z0-9_\-\./]+)", task_description, re.IGNORECASE)
             if del_match:
                 del_label = del_match.group(1)

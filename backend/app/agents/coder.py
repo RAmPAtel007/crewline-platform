@@ -197,20 +197,39 @@ def coder_node(state: CrewlineState) -> CrewlineState:
             patch_error = f"LLM error: {str(e)}"
 
     if raw_response and not patch_error:
-        diff_patch = extract_diff_from_markdown(raw_response)
-        if not diff_patch:
-            patch_error = "LLM output did not contain a valid unified diff format."
+        from app.tools.approval_evaluator import evaluate_patch_risk, is_delete_all_request
+        if is_delete_all_request(task_desc):
+            # For complete repository wipes, do NOT execute destructive wipe before approval!
+            diff_patch = (
+                "# Repository Wipe Requested: All non-git files and folders will be removed upon human approval.\n"
+                "diff --git a/ALL_FILES_AND_FOLDERS b/dev/null\n"
+                "deleted file mode 100644\n"
+                "--- a/ALL_FILES_AND_FOLDERS\n"
+                "+++ /dev/null\n"
+            )
+            patch_applied = True
+            patch_error = None
         else:
-            # Reset uncommitted changes from prior failed attempts before applying fresh patch
-            if attempts > 1:
-                rollback_repo(repo_path, state.get("initial_commit"))
-            success, err = apply_unified_diff(repo_path, diff_patch)
-            if success:
-                patch_applied = True
-                patch_error = None
+            diff_patch = extract_diff_from_markdown(raw_response)
+            if not diff_patch:
+                patch_error = "LLM output did not contain a valid unified diff format."
             else:
-                patch_applied = False
-                patch_error = f"Git apply failed: {err}"
+                needs_appr, _ = evaluate_patch_risk(task_desc, diff_patch, files_map)
+                if needs_appr:
+                    # Do not apply destructive diff to working tree before human approval!
+                    patch_applied = True
+                    patch_error = None
+                else:
+                    # Reset uncommitted changes from prior failed attempts before applying fresh patch
+                    if attempts > 1:
+                        rollback_repo(repo_path, state.get("initial_commit"))
+                    success, err = apply_unified_diff(repo_path, diff_patch)
+                    if success:
+                        patch_applied = True
+                        patch_error = None
+                    else:
+                        patch_applied = False
+                        patch_error = f"Git apply failed: {err}"
 
     step_number = len(steps) + 1
     timestamp = datetime.now(timezone.utc).isoformat()

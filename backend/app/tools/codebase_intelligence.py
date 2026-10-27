@@ -106,7 +106,12 @@ class CodebaseIntelligence:
             dirs[:] = [d for d in dirs if d not in IGNORED_DIRS and not d.startswith(".")]
             for f in files:
                 f_path = Path(root) / f
-                if f_path.suffix.lower() in CODE_EXTENSIONS or f in {"Makefile", "Dockerfile"}:
+                is_allowed = (
+                    f_path.suffix.lower() in CODE_EXTENSIONS
+                    or f in {"Makefile", "Dockerfile", "CMakeLists.txt", "platformio.ini", "Procfile", "LICENSE"}
+                    or (not f_path.suffix and not f.startswith("."))
+                )
+                if is_allowed:
                     all_files.append(f_path)
         return sorted(all_files)
 

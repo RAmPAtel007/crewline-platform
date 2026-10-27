@@ -60,3 +60,69 @@ Cows are respected in many cultures.
         written = (Path(tmpdir) / "essay.txt").read_text(encoding="utf-8")
         assert "The cow is a gentle domestic animal." in written
         assert "Cows are respected in many cultures." in written
+
+
+def test_apply_diff_deletion_with_space_in_path():
+    """Verify deleting a file when repo directory or file path has spaces."""
+    import tempfile
+    from app.tools.git_tools import wipe_repo_contents
+    with tempfile.TemporaryDirectory() as tmpdir:
+        folder_with_space = Path(tmpdir) / "New folder"
+        folder_with_space.mkdir()
+        ensure_git_repo(str(folder_with_space))
+
+        target = folder_with_space / "hehe.txt"
+        target.write_text("sample content", encoding="utf-8")
+        assert target.exists()
+
+        del_patch = """diff --git a/New folder/hehe.txt b/New folder/hehe.txt
+deleted file mode 100644
+--- a/New folder/hehe.txt
++++ /dev/null
+"""
+        success, err = apply_unified_diff(str(folder_with_space), del_patch)
+        assert success is True, f"Failed: {err}"
+        assert not target.exists(), "Target file should have been deleted"
+
+
+def test_wipe_repo_contents():
+    """Verify wipe_repo_contents removes all files and subdirectories while preserving .git."""
+    import tempfile
+    from app.tools.git_tools import wipe_repo_contents
+    with tempfile.TemporaryDirectory() as tmpdir:
+        ensure_git_repo(tmpdir)
+        p = Path(tmpdir)
+        (p / "file1.txt").write_text("hello", encoding="utf-8")
+        (p / "no_ext").write_text("text without extension", encoding="utf-8")
+        sub = p / "images"
+        sub.mkdir()
+        (sub / "photo.jpg").write_bytes(b"dummy image bytes")
+
+        assert (p / "file1.txt").exists()
+        assert (p / "no_ext").exists()
+        assert sub.exists()
+
+        success, msg = wipe_repo_contents(tmpdir)
+        assert success is True, f"Wipe failed: {msg}"
+        assert not (p / "file1.txt").exists()
+        assert not (p / "no_ext").exists()
+        assert not sub.exists()
+        assert (p / ".git").exists(), ".git directory must always be preserved!"
+
+
+def test_get_repo_files_extensionless_and_html():
+    """Verify get_repo_files includes HTML, CSS, and extensionless text files."""
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmpdir:
+        p = Path(tmpdir)
+        (p / "index.html").write_text("<h1>Hi</h1>", encoding="utf-8")
+        (p / "style.css").write_text("body { color: red; }", encoding="utf-8")
+        (p / "kk").write_text("An essay about something", encoding="utf-8")
+        (p / "sambullys").write_text("Another text file", encoding="utf-8")
+
+        files_map = get_repo_files(tmpdir)
+        assert "index.html" in files_map
+        assert "style.css" in files_map
+        assert "kk" in files_map
+        assert "sambullys" in files_map
+

@@ -15,7 +15,8 @@ from fastapi import BackgroundTasks
 from app.orchestrator.state import CrewlineState
 from app.orchestrator.graph import build_crewline_graph
 from app.schemas.task import TaskRequest, TaskResponse, StepRecord
-from app.tools.git_tools import ensure_git_repo, get_git_diff, rollback_repo, apply_unified_diff
+from app.tools.git_tools import ensure_git_repo, get_git_diff, rollback_repo, apply_unified_diff, wipe_repo_contents
+from app.tools.approval_evaluator import is_delete_all_request
 from app.db.convex_client import convex_service
 from app.config import settings
 
@@ -287,7 +288,9 @@ def auto_push_if_requested(
         safe_print("[bold yellow]⚠ No remote repository configured to push to.[/bold yellow]")
         return None
 
-    # 3. Determine target branch: user choice vs feature branch with PR vs direct to main
+    # 3. Determine target branch: user choice vs feature branch with PR vs direct to current branch / main
+    from app.tools.github_tools import get_repo_current_branch
+    current_branch = get_repo_current_branch(repo_dir) or "main"
     if chosen_branch and chosen_branch.strip():
         target_branch = chosen_branch.strip()
         create_pr = (target_branch.lower() not in {"main", "master"})
@@ -296,8 +299,8 @@ def auto_push_if_requested(
         target_branch = branch_match.group(1) if branch_match else f"crewline/patch-{uuid.uuid4().hex[:6]}"
         create_pr = True
     else:
-        # Default to main when user asks to push
-        target_branch = "main"
+        # Default to current active branch (or main) when user asks to push
+        target_branch = current_branch
         create_pr = False
 
     push_res = push_to_remote(repo_dir, target_branch)
@@ -519,8 +522,12 @@ def _run_resume_approval_pipeline(
     task_resp = TASKS_DB[task_id]
     completed_time = datetime.now(timezone.utc).isoformat()
 
-    logger.info(f"Task {task_id} approved by user. Applying patch and running tests...")
-    apply_success, apply_err = apply_unified_diff(repo_path, diff_patch)
+    logger.info(f"Task {task_id} approved by user. Applying approved changes...")
+    if is_delete_all_request(task_desc):
+        logger.info(f"Task {task_id} approved for repository wipe. Deleting all files and folders...")
+        apply_success, apply_err = wipe_repo_contents(repo_path)
+    else:
+        apply_success, apply_err = apply_unified_diff(repo_path, diff_patch)
 
     if not apply_success:
         final_status = "FAILED"

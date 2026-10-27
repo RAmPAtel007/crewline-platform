@@ -113,3 +113,72 @@ def test_resume_task_after_approval_rejection(tmp_path):
     resp = resume_task_after_approval(task_id, approved=False)
     assert resp.status == "ROLLED_BACK"
     assert "rejected by human reviewer" in resp.error_message
+
+
+def test_evaluate_patch_risk_delete_all_prompt():
+    """Verify that delete all requests trigger approval with the specific delete-all message."""
+    prompts = [
+        "delete all the folders and text files as well i want this folder to be empty okay ?",
+        "delete all the files from this folder",
+        "wipe repository completely",
+        "remove all files and folders",
+    ]
+    for prompt in prompts:
+        needs_appr, reason = evaluate_patch_risk(
+            task_description=prompt,
+            diff_patch="",
+            repo_files={},
+        )
+        assert needs_appr is True, f"Failed for prompt: {prompt}"
+        assert "delete all files and folders" in reason
+
+
+def test_evaluate_patch_risk_space_in_path_not_truncated():
+    """Verify that path containing spaces is not truncated to first word."""
+    diff_patch = """diff --git a/New folder/kk b/New folder/kk
+deleted file mode 100644
+--- a/New folder/kk
++++ /dev/null
+"""
+    needs_appr, reason = evaluate_patch_risk(
+        task_description="delete kk in New folder",
+        diff_patch=diff_patch,
+        repo_files={},
+    )
+    assert needs_appr is True
+    assert "Are you sure you want to delete 'New'?" not in reason
+    assert "New folder/kk" in reason
+
+
+def test_resume_task_after_approval_delete_all(tmp_path):
+    """Test that approving a delete-all task wipes repo contents."""
+    from app.tools.git_tools import ensure_git_repo
+    ensure_git_repo(str(tmp_path))
+    (tmp_path / "hello.txt").write_text("world", encoding="utf-8")
+    sub = tmp_path / "subdir"
+    sub.mkdir()
+    (sub / "nested.txt").write_text("nested", encoding="utf-8")
+
+    task_id = "test-task-wipe-999"
+    TASKS_DB[task_id] = TaskResponse(
+        task_id=task_id,
+        convex_run_id=None,
+        status="WAITING_APPROVAL",
+        repo_path=str(tmp_path),
+        task_description="delete all the files and folders from this repository",
+        target_type="software",
+        attempts=1,
+        max_attempts=3,
+        created_at="2026-10-12T00:00:00Z",
+    )
+    STATES_DB[task_id] = {
+        "initial_commit": "HEAD",
+        "current_diff": "",
+    }
+
+    resp = resume_task_after_approval(task_id, approved=True)
+    assert resp.status == "SUCCESS"
+    assert not (tmp_path / "hello.txt").exists()
+    assert not sub.exists()
+    assert (tmp_path / ".git").exists()
+
