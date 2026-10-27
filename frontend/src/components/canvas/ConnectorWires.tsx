@@ -38,7 +38,8 @@ export function ConnectorWires({ connections, nodeRects }: ConnectorWiresProps) 
 
         if (!fromRect || !toRect) return null;
 
-        const isHorizontal = conn.isCrossTurn || Math.abs(toRect.x - fromRect.x) > 220;
+        const isSameTier = Math.abs(toRect.y - fromRect.y) < 60;
+        const isHorizontal = Boolean(conn.isCrossTurn) || (isSameTier && Math.abs(toRect.x - fromRect.x) > 150);
         let x1: number, y1: number, x2: number, y2: number, pathData: string;
 
         if (isHorizontal) {

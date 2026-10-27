@@ -221,13 +221,13 @@ export function WorkflowNode({ node, isSelected, onSelect, style }: WorkflowNode
               <span className="text-purple-600 font-semibold">{node.metrics.subagentsCount} Sub-Agents Branched</span>
             )}
             {node.subagentRole && (
-              <span className="truncate max-w-[200px] inline-block">
+              <span className="truncate max-w-[210px] inline-flex items-center gap-1">
                 {node.details?.artifacts?.api_key_status === "mock_mode_active" || node.subagentRole === "data_specialist" ? (
-                  <span className="text-amber-700 font-semibold">⚡ Add Later / Mock Stream</span>
+                  <span className="text-amber-700 font-semibold truncate">⚡ Mock Stream Active</span>
                 ) : node.details?.artifacts?.filename ? (
-                  <span className="text-emerald-700 font-semibold">📄 {node.details.artifacts.filename}</span>
+                  <span className="text-emerald-700 font-semibold truncate">📄 {node.details.artifacts.filename}</span>
                 ) : (
-                  <span className="text-indigo-600 capitalize">{node.subagentRole.replace("_", " ")}</span>
+                  <span className="text-indigo-600 font-medium capitalize truncate">{node.subagentRole.replace(/_/g, " ")}</span>
                 )}
               </span>
             )}
@@ -246,7 +246,7 @@ export function WorkflowNode({ node, isSelected, onSelect, style }: WorkflowNode
                 {node.metrics.riskReason}
               </span>
             )}
-            {!node.metrics && (
+            {!node.metrics && !node.subagentRole && (
               <span className="text-slate-400">Click to view inspector</span>
             )}
           </div>

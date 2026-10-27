@@ -230,7 +230,7 @@ export function WorkflowCanvas({
         const subagentNodeIds: string[] = [];
         if (subagentsList.length > 0) {
           const count = subagentsList.length;
-          const subSpacing = 290;
+          const subSpacing = 340;
           const totalSubWidth = (count - 1) * subSpacing;
           const subStartX = turnCenterX - totalSubWidth / 2;
 
@@ -244,7 +244,9 @@ export function WorkflowCanvas({
             let saStatus: CanvasNodeData["status"] = "idle";
             if (subStep?.status === "completed" || Boolean(coderStep)) {
               saStatus = "completed";
-            } else if (subStep?.status === "running" || (isDone && isCurrentRunActive && !coderStep)) {
+            } else if (subStep?.status === "running") {
+              saStatus = "running";
+            } else if (isDone && isCurrentRunActive && !coderStep && (i === 0 || !subagentsList.some(s => stepMap.get(`subagent:${s.role}`)?.status === "running"))) {
               saStatus = "running";
             }
 
@@ -269,40 +271,18 @@ export function WorkflowCanvas({
             rects[saNode.id] = { x: posX, y: currentY, width: NODE_WIDTH, height: NODE_HEIGHT };
             subagentNodeIds.push(saNode.id);
 
-            // Wire from supervisor or dependencies
-            if (!sa.depends_on || sa.depends_on.length === 0) {
-              connList.push({
-                fromId: supervisorNode.id,
-                toId: saNode.id,
-                isActive: saStatus === "running",
-                isCompleted: saStatus === "completed",
-              });
-            } else {
-              sa.depends_on.forEach((depId: string) => {
-                const depNodeId = `run_${r._id}_subagent_${depId}`;
-                connList.push({
-                  fromId: depNodeId,
-                  toId: saNode.id,
-                  isActive: saStatus === "running",
-                  isCompleted: saStatus === "completed",
-                });
-              });
-            }
+            // Connect supervisor to EVERY branched subagent (Lead Supervisor fan-out)
+            connList.push({
+              fromId: supervisorNode.id,
+              toId: saNode.id,
+              isActive: saStatus === "running",
+              isCompleted: saStatus === "completed",
+            });
           });
 
-          // Leaf subagents that are not depended upon by any peer subagent
-          const dependedOnIds = new Set<string>();
-          subagentsList.forEach((sa) => {
-            (sa.depends_on || []).forEach((dep: string) => dependedOnIds.add(dep));
-          });
-          const leafSubagents = subagentsList.filter((sa) => !dependedOnIds.has(sa.id));
-          const leafNodeIds =
-            leafSubagents.length > 0
-              ? leafSubagents.map((sa) => `run_${r._id}_subagent_${sa.id}`)
-              : subagentNodeIds;
-
-          activeParentNodeIds = leafNodeIds;
-          lastNodeInTurn = leafNodeIds[0];
+          // All subagents converge into the next active pipeline step (fan-in)
+          activeParentNodeIds = subagentNodeIds;
+          lastNodeInTurn = subagentNodeIds[subagentNodeIds.length - 1];
           currentY += 140;
         }
 
@@ -530,7 +510,14 @@ export function WorkflowCanvas({
       previousTurnLastNodeId = lastNodeInTurn;
     });
 
-    const calculatedWidth = Math.max(1200, (displayRuns.length + 1) * COL_SPACING + 200);
+    const maxNodeX = nodeList.reduce(
+      (max, n) => Math.max(max, (n.position?.x || 0) + NODE_WIDTH + 150),
+      1200
+    );
+    const calculatedWidth = Math.max(
+      maxNodeX,
+      (displayRuns.length + 1) * COL_SPACING + 200
+    );
     const calculatedHeight = Math.max(1200, maxOverallY + 200);
 
     return {
