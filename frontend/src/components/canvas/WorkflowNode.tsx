@@ -18,6 +18,7 @@ import {
   ChevronRight,
   Loader2,
   Layers,
+  MessageSquareCode,
 } from "lucide-react";
 
 interface WorkflowNodeProps {
@@ -41,6 +42,7 @@ const ICON_MAP: Record<string, React.ElementType> = {
   RotateCcw,
   Sparkles,
   Layers,
+  MessageSquareCode,
 };
 
 const COLOR_MAP = {
@@ -100,6 +102,13 @@ const COLOR_MAP = {
     iconBg: "bg-slate-600 text-white",
     badge: "bg-slate-100 text-slate-800",
   },
+  violet: {
+    bg: "bg-violet-50",
+    border: "border-violet-200",
+    text: "text-violet-700",
+    iconBg: "bg-violet-600 text-white",
+    badge: "bg-violet-100 text-violet-800",
+  },
 };
 
 export function WorkflowNode({ node, isSelected, onSelect, style }: WorkflowNodeProps) {
@@ -133,10 +142,20 @@ export function WorkflowNode({ node, isSelected, onSelect, style }: WorkflowNode
     <div
       onClick={() => onSelect(node.id)}
       style={style}
-      className={`relative w-[280px] bg-white rounded-2xl border ${borderClass} ${shadowClass} transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md cursor-pointer select-none group text-left`}
+      className={`relative w-[280px] bg-white rounded-2xl border ${borderClass} ${shadowClass} transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md cursor-pointer select-none group text-left animate-node-pop`}
     >
       {/* Top Input Port (Handle) */}
       <div className="absolute -top-2 left-1/2 -translate-x-1/2 w-4 h-4 rounded-full bg-white border-2 border-slate-300 group-hover:border-blue-500 flex items-center justify-center transition-colors">
+        <div className="w-1.5 h-1.5 rounded-full bg-slate-400 group-hover:bg-blue-500" />
+      </div>
+
+      {/* Left Cross-Turn Input Port */}
+      <div className="absolute -left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-white border-2 border-slate-300 group-hover:border-blue-500 flex items-center justify-center transition-colors">
+        <div className="w-1.5 h-1.5 rounded-full bg-slate-400 group-hover:bg-blue-500" />
+      </div>
+
+      {/* Right Cross-Turn Output Port */}
+      <div className="absolute -right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-white border-2 border-slate-300 group-hover:border-blue-500 flex items-center justify-center transition-colors">
         <div className="w-1.5 h-1.5 rounded-full bg-slate-400 group-hover:bg-blue-500" />
       </div>
 

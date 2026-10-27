@@ -33,3 +33,20 @@ export const getStepsByRun = query({
       .collect();
   },
 });
+
+// Query: Get all steps for multiple runs (e.g. for an entire workspace session)
+export const getStepsByRunIds = query({
+  args: { runIds: v.array(v.id("runs")) },
+  handler: async (ctx, args) => {
+    if (args.runIds.length === 0) return [];
+    const results = await Promise.all(
+      args.runIds.map((runId) =>
+        ctx.db
+          .query("steps")
+          .withIndex("by_runId", (q) => q.eq("runId", runId))
+          .collect()
+      )
+    );
+    return results.flat();
+  },
+});

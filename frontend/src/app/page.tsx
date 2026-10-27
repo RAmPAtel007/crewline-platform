@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import { Id } from "convex/_generated/dataModel";
@@ -18,6 +18,7 @@ export default function DashboardPage() {
   const [sessionId, setSessionId] = useState<string>(() => `sess-${Math.random().toString(36).substring(2, 9)}`);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [selectedNodeData, setSelectedNodeData] = useState<any>(null);
   const [isHistoryDrawerOpen, setIsHistoryDrawerOpen] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
@@ -28,6 +29,11 @@ export default function DashboardPage() {
   // Filter runs belonging to the current session (or fallback to latest)
   const sessionRuns = runs.filter((r: any) => r.sessionId === sessionId);
   const activeRunsPool = sessionRuns.length > 0 ? sessionRuns : runs;
+
+  // Chronological list of runs in current workspace session (Turn 1, Turn 2, ...)
+  const sessionRunsChronological = useMemo(() => {
+    return [...sessionRuns].reverse();
+  }, [sessionRuns]);
 
   // Active run selection: prefer explicitly selected, or most recent run in pool
   const activeRunId = selectedRunId || (activeRunsPool.length > 0 ? activeRunsPool[0]._id : null);
@@ -40,12 +46,25 @@ export default function DashboardPage() {
     }
   }, [selectedRun?.repoUrl]);
 
-  // 2. Real-Time Query: Step telemetry for the active run
+  // 2. Real-Time Query: Multi-Turn session steps across all runs
+  const sessionRunIds = useMemo(() => {
+    return sessionRuns.map((r) => r._id as Id<"runs">);
+  }, [sessionRuns]);
+
+  const rawSessionSteps = useQuery(
+    api.steps.getStepsByRunIds,
+    sessionRunIds.length > 0 ? { runIds: sessionRunIds } : "skip"
+  );
+  const allSessionSteps = (rawSessionSteps || []) as any[];
+
+  // Fallback single run steps query if session has no runs yet
   const rawSteps = useQuery(
     api.steps.getStepsByRun,
     activeRunId ? { runId: activeRunId as Id<"runs"> } : "skip"
   );
   const steps = (rawSteps || []) as any[];
+
+  const combinedSteps = allSessionSteps.length > 0 ? allSessionSteps : steps;
 
   // Submit Prompt Handler (Continuous Multi-Turn)
   const handlePromptSubmit = async (promptText: string) => {
@@ -227,9 +246,13 @@ export default function DashboardPage() {
         {selectedRun ? (
           <WorkflowCanvas
             run={selectedRun}
-            steps={steps}
+            runs={sessionRunsChronological.length > 0 ? sessionRunsChronological : [selectedRun]}
+            steps={combinedSteps}
             selectedNodeId={selectedNodeId}
-            onSelectNode={(nodeId) => setSelectedNodeId(nodeId)}
+            onSelectNode={(nodeId, nodeData) => {
+              setSelectedNodeId(nodeId);
+              if (nodeData) setSelectedNodeData(nodeData);
+            }}
           />
         ) : (
           <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center text-slate-500 n8n-canvas-bg">
@@ -261,9 +284,12 @@ export default function DashboardPage() {
 
       {/* 4. Slide-Over Node Inspector Drawer */}
       <NodeInspectorDrawer
-        node={activeNodeData}
+        node={selectedNodeData || activeNodeData}
         run={selectedRun}
-        onClose={() => setSelectedNodeId(null)}
+        onClose={() => {
+          setSelectedNodeId(null);
+          setSelectedNodeData(null);
+        }}
       />
 
       {/* 5. Slide-Over Runs & Turns History Drawer */}

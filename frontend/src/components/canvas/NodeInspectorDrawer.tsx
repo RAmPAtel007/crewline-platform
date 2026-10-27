@@ -19,6 +19,7 @@ import {
   Sparkles,
   ExternalLink,
   FileCode,
+  MessageSquareCode,
 } from "lucide-react";
 
 interface NodeInspectorDrawerProps {
@@ -36,6 +37,7 @@ export function NodeInspectorDrawer({ node, onClose, run }: NodeInspectorDrawerP
       <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50/60">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+            {node.type === "prompt" && <MessageSquareCode className="w-4 h-4" />}
             {node.type === "indexer" && <FolderTree className="w-4 h-4" />}
             {node.type === "supervisor" && <Brain className="w-4 h-4" />}
             {node.type === "subagent" && <Bot className="w-4 h-4" />}
@@ -85,6 +87,38 @@ export function NodeInspectorDrawer({ node, onClose, run }: NodeInspectorDrawerP
             {node.status.replace("_", " ")}
           </span>
         </div>
+
+        {/* 0. PROMPT INPUT OBJECTIVE */}
+        {node.type === "prompt" && (
+          <div className="space-y-4">
+            <div className="p-4 rounded-xl bg-violet-50/70 border border-violet-200">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-violet-700 block mb-1.5">
+                Turn {node.turnNumber || 1} Task Objective
+              </span>
+              <p className="text-sm font-medium text-slate-800 leading-relaxed">
+                {node.details?.taskDescription || node.subtitle}
+              </p>
+            </div>
+
+            {node.details?.repoUrl && (
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                <span className="text-[11px] font-medium text-slate-500 block mb-1">
+                  Active Workspace Repository
+                </span>
+                <span className="font-mono text-xs text-slate-700 break-all">
+                  {node.details.repoUrl}
+                </span>
+              </div>
+            )}
+
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between text-xs text-slate-600">
+              <span>Execution Engine</span>
+              <span className="font-mono font-semibold text-slate-800">
+                {node.details?.modelName || "gemini-2.5-flash"}
+              </span>
+            </div>
+          </div>
+        )}
 
         {/* 1. CODEBASE INDEXER DETAILS */}
         {node.type === "indexer" && (

@@ -2,13 +2,15 @@ export type NodeStatus = "idle" | "running" | "completed" | "waiting_approval" |
 
 export interface CanvasNodeData {
   id: string;
-  type: "indexer" | "supervisor" | "subagent" | "coder" | "reviewer" | "approval" | "tester" | "outcome";
+  type: "prompt" | "indexer" | "supervisor" | "subagent" | "coder" | "reviewer" | "approval" | "tester" | "outcome";
   title: string;
   subtitle: string;
   status: NodeStatus;
   iconName: string;
-  colorScheme: "cyan" | "purple" | "indigo" | "amber" | "blue" | "emerald" | "rose" | "slate";
+  colorScheme: "cyan" | "purple" | "indigo" | "amber" | "blue" | "emerald" | "rose" | "slate" | "violet";
   rawStep?: any;
+  runId?: string;
+  turnNumber?: number;
   subagentId?: string;
   subagentRole?: string;
   metrics?: {
@@ -30,4 +32,6 @@ export interface NodeConnection {
   toId: string;
   isActive: boolean;
   isCompleted: boolean;
+  isCrossTurn?: boolean;
+  label?: string;
 }

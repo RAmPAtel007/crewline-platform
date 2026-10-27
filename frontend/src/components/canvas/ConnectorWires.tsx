@@ -19,11 +19,11 @@ export function ConnectorWires({ connections, nodeRects }: ConnectorWiresProps) 
   return (
     <svg className="absolute inset-0 w-full h-full pointer-events-none z-0 overflow-visible">
       <defs>
-        <linearGradient id="activeWireGradient" x1="0%" y1="0%" x2="0%" y2="100%">
+        <linearGradient id="activeWireGradient" x1="0%" y1="0%" x2="100%" y2="100%">
           <stop offset="0%" stopColor="#3b82f6" />
           <stop offset="100%" stopColor="#6366f1" />
         </linearGradient>
-        <linearGradient id="completedWireGradient" x1="0%" y1="0%" x2="0%" y2="100%">
+        <linearGradient id="completedWireGradient" x1="0%" y1="0%" x2="100%" y2="100%">
           <stop offset="0%" stopColor="#10b981" />
           <stop offset="100%" stopColor="#059669" />
         </linearGradient>
@@ -38,14 +38,28 @@ export function ConnectorWires({ connections, nodeRects }: ConnectorWiresProps) 
 
         if (!fromRect || !toRect) return null;
 
-        // Port anchors: Bottom of source node -> Top of target node
-        const x1 = fromRect.x + fromRect.width / 2;
-        const y1 = fromRect.y + fromRect.height;
-        const x2 = toRect.x + toRect.width / 2;
-        const y2 = toRect.y;
+        const isHorizontal = conn.isCrossTurn || Math.abs(toRect.x - fromRect.x) > 220;
+        let x1: number, y1: number, x2: number, y2: number, pathData: string;
 
-        const dy = Math.max(40, Math.abs(y2 - y1) * 0.5);
-        const pathData = `M ${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}`;
+        if (isHorizontal) {
+          // Horizontal S-curve from Right edge of Source to Left edge of Target
+          x1 = fromRect.x + fromRect.width;
+          y1 = fromRect.y + fromRect.height / 2;
+          x2 = toRect.x;
+          y2 = toRect.y + toRect.height / 2;
+
+          const dx = Math.max(70, Math.abs(x2 - x1) * 0.45);
+          pathData = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+        } else {
+          // Vertical flow from Bottom of Source to Top of Target
+          x1 = fromRect.x + fromRect.width / 2;
+          y1 = fromRect.y + fromRect.height;
+          x2 = toRect.x + toRect.width / 2;
+          y2 = toRect.y;
+
+          const dy = Math.max(40, Math.abs(y2 - y1) * 0.5);
+          pathData = `M ${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}`;
+        }
 
         let strokeColor = "#cbd5e1"; // default pending wire
         let strokeWidth = 2;
@@ -58,7 +72,7 @@ export function ConnectorWires({ connections, nodeRects }: ConnectorWiresProps) 
           isAnimated = true;
           filter = "url(#wireGlow)";
         } else if (conn.isCompleted) {
-          strokeColor = "#10b981";
+          strokeColor = isHorizontal ? "#6366f1" : "#10b981";
           strokeWidth = 2.5;
         }
 
@@ -84,6 +98,34 @@ export function ConnectorWires({ connections, nodeRects }: ConnectorWiresProps) 
               filter={filter}
               strokeLinecap="round"
             />
+
+            {/* Optional Wire Badge Label (e.g. Next Turn) */}
+            {conn.label && (
+              <g transform={`translate(${(x1 + x2) / 2}, ${(y1 + y2) / 2})`}>
+                <rect
+                  x="-55"
+                  y="-12"
+                  width="110"
+                  height="24"
+                  rx="12"
+                  fill="#ffffff"
+                  stroke={isHorizontal ? "#6366f1" : "#10b981"}
+                  strokeWidth="1.5"
+                  className="shadow-sm"
+                />
+                <text
+                  x="0"
+                  y="4"
+                  textAnchor="middle"
+                  fill={isHorizontal ? "#4f46e5" : "#047857"}
+                  fontSize="10"
+                  fontWeight="600"
+                  fontFamily="monospace"
+                >
+                  {conn.label}
+                </text>
+              </g>
+            )}
 
             {/* Port Dots */}
             <circle cx={x1} cy={y1} r="3.5" fill="#ffffff" stroke={strokeColor} strokeWidth="2" />

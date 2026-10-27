@@ -1,371 +1,531 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
 import { CanvasNodeData, NodeConnection } from "./types";
 import { WorkflowNode } from "./WorkflowNode";
 import { ConnectorWires } from "./ConnectorWires";
-import { ZoomIn, ZoomOut, Maximize2, Sparkles, FolderCode } from "lucide-react";
+import { ZoomIn, ZoomOut, Maximize2, Sparkles, FolderCode, GitBranch } from "lucide-react";
 
 interface WorkflowCanvasProps {
-  run: any;
-  steps: any[];
+  run?: any;
+  runs?: any[];
+  steps?: any[];
   selectedNodeId: string | null;
-  onSelectNode: (nodeId: string) => void;
+  onSelectNode: (nodeId: string, nodeData?: CanvasNodeData) => void;
 }
 
 export function WorkflowCanvas({
   run,
+  runs = [],
   steps = [],
   selectedNodeId,
   onSelectNode,
 }: WorkflowCanvasProps) {
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
+  const containerRef = useRef<HTMLDivElement>(null);
 
-  // Map backend steps to nodes and dynamic sub-agent layout
-  const { nodes, connections, nodeRects } = useMemo(() => {
-    const isRunning = run?.status === "RUNNING";
-    const isSuccess = run?.status === "SUCCESS";
-    const isRolledBack = run?.status === "ROLLED_BACK";
-    const isFailed = run?.status === "FAILED";
-    const isWaitingApproval = run?.status === "WAITING_APPROVAL";
+  // Normalize all runs in current workspace session (chronological order)
+  const displayRuns = useMemo(() => {
+    if (runs && runs.length > 0) return runs;
+    if (run) return [run];
+    return [];
+  }, [runs, run]);
 
-    // 1. Identify completed steps by nodeName
-    const stepMap = new Map<string, any>();
-    steps.forEach((s) => {
-      stepMap.set(s.nodeName, s);
-    });
-
-    const indexerStep = stepMap.get("codebase_indexer");
-    const supervisorStep = stepMap.get("supervisor") || stepMap.get("planner");
-    const coderStep = stepMap.get("coder");
-    const reviewerStep = stepMap.get("reviewer");
-    const approvalStep = stepMap.get("approval");
-    const testerStep = stepMap.get("tester");
-
-    // Check for dynamic subagents in supervisor details or steps
-    let subagentsList: any[] = [];
-    if (supervisorStep?.details?.subagents?.length) {
-      subagentsList = supervisorStep.details.subagents;
-    } else {
-      // Check for subagent: steps
-      steps.forEach((s) => {
-        if (s.nodeName.startsWith("subagent:")) {
-          const subId = s.nodeName.replace("subagent:", "");
-          subagentsList.push({
-            id: subId,
-            name: s.details?.name || subId,
-            role: s.details?.role || "specialist",
-            goal: s.details?.goal || "",
-            depends_on: s.details?.depends_on || [],
-          });
-        }
-      });
-    }
-
-    const hasSubagents = subagentsList.length > 0;
+  // Dynamically build graph nodes and wires step-by-step across all turns
+  const { nodes, connections, nodeRects, canvasWidth, canvasHeight } = useMemo(() => {
     const nodeList: CanvasNodeData[] = [];
     const connList: NodeConnection[] = [];
     const rects: Record<string, { x: number; y: number; width: number; height: number }> = {};
 
     const NODE_WIDTH = 280;
     const NODE_HEIGHT = 110;
-    const CENTER_X = 420;
+    const COL_SPACING = 370;
 
-    // --- NODE 1: Codebase Intelligence ---
-    let indexerStatus: CanvasNodeData["status"] = "idle";
-    if (indexerStep) indexerStatus = "completed";
-    else if (isRunning) indexerStatus = "running";
+    let previousTurnLastNodeId: string | null = null;
+    let maxOverallY = 600;
 
-    const indexerNode: CanvasNodeData = {
-      id: "node_indexer",
-      type: "indexer",
-      title: "Codebase Intelligence",
-      subtitle: "AST & File Tree Exploration",
-      status: indexerStatus,
-      iconName: "FolderTree",
-      colorScheme: "cyan",
-      rawStep: indexerStep,
-      details: indexerStep?.details,
-      metrics: {
-        files: indexerStep?.details?.total_files,
-        symbols: indexerStep?.details?.total_symbols,
-      },
-      position: { x: CENTER_X, y: 40 },
-    };
-    nodeList.push(indexerNode);
-    rects[indexerNode.id] = { x: CENTER_X, y: 40, width: NODE_WIDTH, height: NODE_HEIGHT };
+    displayRuns.forEach((r, turnIdx) => {
+      const isCurrentRunActive = r.status === "RUNNING";
+      const isSuccess = r.status === "SUCCESS";
+      const isFailed = r.status === "FAILED";
+      const isRolledBack = r.status === "ROLLED_BACK";
+      const isWaitingApproval = r.status === "WAITING_APPROVAL";
 
-    // --- NODE 2: Lead Supervisor ---
-    let supervisorStatus: CanvasNodeData["status"] = "idle";
-    if (supervisorStep) supervisorStatus = "completed";
-    else if (indexerStep && isRunning) supervisorStatus = "running";
+      // Steps belonging to this specific run turn
+      let turnSteps = steps.filter((s) => s.runId === r._id);
+      if (turnSteps.length === 0 && r._id === run?._id) {
+        turnSteps = steps;
+      }
 
-    const supervisorNode: CanvasNodeData = {
-      id: "node_supervisor",
-      type: "supervisor",
-      title: "Lead Supervisor",
-      subtitle: "Task Decomposition & Fleet Plan",
-      status: supervisorStatus,
-      iconName: "Brain",
-      colorScheme: "purple",
-      rawStep: supervisorStep,
-      details: supervisorStep?.details,
-      metrics: {
-        subagentsCount: subagentsList.length > 0 ? subagentsList.length : undefined,
-      },
-      position: { x: CENTER_X, y: 190 },
-    };
-    nodeList.push(supervisorNode);
-    rects[supervisorNode.id] = { x: CENTER_X, y: 190, width: NODE_WIDTH, height: NODE_HEIGHT };
+      const stepMap = new Map<string, any>();
+      turnSteps.forEach((s) => stepMap.set(s.nodeName, s));
 
-    // Connect Indexer -> Supervisor
-    connList.push({
-      fromId: indexerNode.id,
-      toId: supervisorNode.id,
-      isActive: indexerStatus === "running" || supervisorStatus === "running",
-      isCompleted: supervisorStatus === "completed",
-    });
+      const indexerStep = stepMap.get("codebase_indexer");
+      const supervisorStep = stepMap.get("supervisor") || stepMap.get("planner");
+      const coderStep = stepMap.get("coder");
+      const reviewerStep = stepMap.get("reviewer");
+      const approvalStep = stepMap.get("approval");
+      const testerStep = stepMap.get("tester");
 
-    // --- SUB-AGENT NODES (BRANCHING BELOW SUPERVISOR) ---
-    let currentY = 340;
-    const subagentNodeIds: string[] = [];
+      // Column position for this turn
+      const turnCenterX =
+        displayRuns.length === 1 ? 460 : 180 + turnIdx * COL_SPACING;
 
-    if (hasSubagents) {
-      const count = subagentsList.length;
-      const spacing = 310;
-      const totalWidth = (count - 1) * spacing;
-      const startX = CENTER_X - totalWidth / 2;
+      let currentY = 50;
+      let lastNodeInTurn: string | null = null;
 
-      subagentsList.forEach((sa, i) => {
-        const subStep = stepMap.get(`subagent:${sa.id}`) || stepMap.get(sa.id);
-        let saStatus: CanvasNodeData["status"] = "idle";
-        if (subStep?.status === "completed") saStatus = "completed";
-        else if (supervisorStatus === "completed" && isRunning && !coderStep) saStatus = "running";
+      // -------------------------------------------------------------
+      // NODE 1: User Objective / Prompt Node (Root of the Turn)
+      // -------------------------------------------------------------
+      const promptNodeId = `run_${r._id}_prompt`;
+      const turnNumber = r.sessionTurn || turnIdx + 1;
+      const promptNode: CanvasNodeData = {
+        id: promptNodeId,
+        type: "prompt",
+        title: `Turn ${turnNumber}: Prompt Input`,
+        subtitle: r.taskDescription || "Autonomous Task Prompt",
+        status: isCurrentRunActive ? "running" : "completed",
+        iconName: "MessageSquareCode",
+        colorScheme: "violet",
+        runId: r._id,
+        turnNumber,
+        details: {
+          taskDescription: r.taskDescription,
+          repoUrl: r.repoUrl,
+          createdAt: r.createdAt,
+          modelName: r.modelName,
+        },
+        position: { x: turnCenterX, y: currentY },
+      };
 
-        const posX = startX + i * spacing;
-        const saNode: CanvasNodeData = {
-          id: `node_subagent_${sa.id}`,
-          type: "subagent",
-          title: sa.name || `Sub-Agent: ${sa.id}`,
-          subtitle: sa.role ? `${sa.role.replace("_", " ")} role` : "Specialist",
-          status: saStatus,
-          iconName: "Bot",
-          colorScheme: i % 2 === 0 ? "indigo" : "amber",
-          subagentId: sa.id,
-          subagentRole: sa.role,
-          details: { ...sa, ...(subStep?.details || {}) },
-          position: { x: posX, y: currentY },
+      nodeList.push(promptNode);
+      rects[promptNode.id] = { x: turnCenterX, y: currentY, width: NODE_WIDTH, height: NODE_HEIGHT };
+      lastNodeInTurn = promptNode.id;
+      currentY += 140;
+
+      // Connect from previous turn outcome/tester to this turn's prompt node
+      if (previousTurnLastNodeId) {
+        connList.push({
+          fromId: previousTurnLastNodeId,
+          toId: promptNode.id,
+          isActive: isCurrentRunActive,
+          isCompleted: !isCurrentRunActive,
+          isCrossTurn: true,
+          label: `Turn ${turnNumber} (Memory)`,
+        });
+      }
+
+      // -------------------------------------------------------------
+      // NODE 2: Codebase Intelligence (Spawns on indexer start/complete)
+      // -------------------------------------------------------------
+      const shouldShowIndexer =
+        Boolean(indexerStep) ||
+        (isCurrentRunActive && !supervisorStep && !coderStep);
+
+      if (shouldShowIndexer) {
+        const isDone = Boolean(indexerStep);
+        const indexerNode: CanvasNodeData = {
+          id: `run_${r._id}_indexer`,
+          type: "indexer",
+          title: "Codebase Intelligence",
+          subtitle: "AST & Symbol Exploration",
+          status: isDone ? "completed" : "running",
+          iconName: "FolderTree",
+          colorScheme: "cyan",
+          runId: r._id,
+          turnNumber,
+          rawStep: indexerStep,
+          details: indexerStep?.details,
+          metrics: {
+            files: indexerStep?.details?.total_files,
+            symbols: indexerStep?.details?.total_symbols,
+          },
+          position: { x: turnCenterX, y: currentY },
         };
 
-        nodeList.push(saNode);
-        rects[saNode.id] = { x: posX, y: currentY, width: NODE_WIDTH, height: NODE_HEIGHT };
-        subagentNodeIds.push(saNode.id);
+        nodeList.push(indexerNode);
+        rects[indexerNode.id] = { x: turnCenterX, y: currentY, width: NODE_WIDTH, height: NODE_HEIGHT };
 
-        // Connect Supervisor -> Sub-Agent
-        connList.push({
-          fromId: supervisorNode.id,
-          toId: saNode.id,
-          isActive: saStatus === "running",
-          isCompleted: saStatus === "completed",
-        });
-      });
+        if (lastNodeInTurn) {
+          connList.push({
+            fromId: lastNodeInTurn,
+            toId: indexerNode.id,
+            isActive: !isDone && isCurrentRunActive,
+            isCompleted: isDone,
+          });
+        }
 
-      // Shift next Y coordinate down
-      currentY += 150;
-    }
+        lastNodeInTurn = indexerNode.id;
+        currentY += 140;
+      }
 
-    // --- NODE 3: Coder Agent ---
-    let coderStatus: CanvasNodeData["status"] = "idle";
-    if (coderStep) coderStatus = "completed";
-    else if (isRunning && (hasSubagents ? stepMap.has("subagent:agent_frontend") || stepMap.has("subagent:agent_code") : supervisorStep)) {
-      coderStatus = "running";
-    }
+      // -------------------------------------------------------------
+      // NODE 3: Lead Supervisor Node (Spawns on supervisor start/complete)
+      // -------------------------------------------------------------
+      const shouldShowSupervisor =
+        Boolean(supervisorStep) ||
+        (isCurrentRunActive && Boolean(indexerStep) && !coderStep);
 
-    const coderNode: CanvasNodeData = {
-      id: "node_coder",
-      type: "coder",
-      title: "Coder Agent",
-      subtitle: "Targeted Unified Git Patch",
-      status: coderStatus,
-      iconName: "Code2",
-      colorScheme: "blue",
-      rawStep: coderStep,
-      details: coderStep?.details,
-      metrics: {
-        patchApplied: coderStep?.details?.patch_applied,
-        attempt: coderStep?.details?.attempt,
-      },
-      position: { x: CENTER_X, y: currentY },
-    };
-    nodeList.push(coderNode);
-    rects[coderNode.id] = { x: CENTER_X, y: currentY, width: NODE_WIDTH, height: NODE_HEIGHT };
+      if (shouldShowSupervisor) {
+        const isDone = Boolean(supervisorStep);
 
-    // Connect from Sub-Agents OR directly from Supervisor -> Coder
-    if (hasSubagents) {
-      subagentNodeIds.forEach((sId) => {
-        connList.push({
-          fromId: sId,
-          toId: coderNode.id,
-          isActive: coderStatus === "running",
-          isCompleted: coderStatus === "completed",
-        });
-      });
-    } else {
-      connList.push({
-        fromId: supervisorNode.id,
-        toId: coderNode.id,
-        isActive: coderStatus === "running",
-        isCompleted: coderStatus === "completed",
-      });
-    }
+        // Check for dynamic subagents planned by supervisor
+        let subagentsList: any[] = [];
+        if (supervisorStep?.details?.subagents?.length) {
+          subagentsList = supervisorStep.details.subagents;
+        } else {
+          turnSteps.forEach((s) => {
+            if (s.nodeName.startsWith("subagent:")) {
+              const subId = s.nodeName.replace("subagent:", "");
+              subagentsList.push({
+                id: subId,
+                name: s.details?.name || subId,
+                role: s.details?.role || "specialist",
+                goal: s.details?.goal || "",
+                depends_on: s.details?.depends_on || [],
+              });
+            }
+          });
+        }
 
-    currentY += 150;
+        const supervisorNode: CanvasNodeData = {
+          id: `run_${r._id}_supervisor`,
+          type: "supervisor",
+          title: "Lead Supervisor",
+          subtitle: "Task Decomposition & Plan",
+          status: isDone ? "completed" : "running",
+          iconName: "Brain",
+          colorScheme: "purple",
+          runId: r._id,
+          turnNumber,
+          rawStep: supervisorStep,
+          details: supervisorStep?.details,
+          metrics: {
+            subagentsCount: subagentsList.length > 0 ? subagentsList.length : undefined,
+          },
+          position: { x: turnCenterX, y: currentY },
+        };
 
-    // --- NODE 4: Security Reviewer ---
-    let reviewerStatus: CanvasNodeData["status"] = "idle";
-    if (reviewerStep) reviewerStatus = "completed";
-    else if (coderStep && isRunning) reviewerStatus = "running";
+        nodeList.push(supervisorNode);
+        rects[supervisorNode.id] = { x: turnCenterX, y: currentY, width: NODE_WIDTH, height: NODE_HEIGHT };
 
-    const reviewerNode: CanvasNodeData = {
-      id: "node_reviewer",
-      type: "reviewer",
-      title: "Security & AST Review",
-      subtitle: "Secrets & Vulnerability Scan",
-      status: reviewerStatus,
-      iconName: "ShieldCheck",
-      colorScheme: "emerald",
-      rawStep: reviewerStep,
-      details: reviewerStep?.details,
-      metrics: {
-        score: reviewerStep?.details?.score || 100,
-      },
-      position: { x: CENTER_X, y: currentY },
-    };
-    nodeList.push(reviewerNode);
-    rects[reviewerNode.id] = { x: CENTER_X, y: currentY, width: NODE_WIDTH, height: NODE_HEIGHT };
+        if (lastNodeInTurn) {
+          connList.push({
+            fromId: lastNodeInTurn,
+            toId: supervisorNode.id,
+            isActive: !isDone && isCurrentRunActive,
+            isCompleted: isDone,
+          });
+        }
 
-    connList.push({
-      fromId: coderNode.id,
-      toId: reviewerNode.id,
-      isActive: reviewerStatus === "running",
-      isCompleted: reviewerStatus === "completed",
+        lastNodeInTurn = supervisorNode.id;
+        currentY += 140;
+
+        // -----------------------------------------------------------
+        // SUB-AGENTS (Dynamically branch below supervisor)
+        // -----------------------------------------------------------
+        const subagentNodeIds: string[] = [];
+        if (subagentsList.length > 0) {
+          const count = subagentsList.length;
+          const subSpacing = 290;
+          const totalSubWidth = (count - 1) * subSpacing;
+          const subStartX = turnCenterX - totalSubWidth / 2;
+
+          subagentsList.forEach((sa, i) => {
+            const subStep = stepMap.get(`subagent:${sa.id}`) || stepMap.get(sa.id);
+            let saStatus: CanvasNodeData["status"] = "idle";
+            if (subStep?.status === "completed") saStatus = "completed";
+            else if (isDone && isCurrentRunActive && !coderStep) saStatus = "running";
+
+            const posX = subStartX + i * subSpacing;
+            const saNode: CanvasNodeData = {
+              id: `run_${r._id}_subagent_${sa.id}`,
+              type: "subagent",
+              title: sa.name || `Sub-Agent: ${sa.id}`,
+              subtitle: sa.role ? `${sa.role.replace("_", " ")} role` : "Specialist",
+              status: saStatus,
+              iconName: "Bot",
+              colorScheme: i % 2 === 0 ? "indigo" : "amber",
+              runId: r._id,
+              turnNumber,
+              subagentId: sa.id,
+              subagentRole: sa.role,
+              details: { ...sa, ...(subStep?.details || {}) },
+              position: { x: posX, y: currentY },
+            };
+
+            nodeList.push(saNode);
+            rects[saNode.id] = { x: posX, y: currentY, width: NODE_WIDTH, height: NODE_HEIGHT };
+            subagentNodeIds.push(saNode.id);
+
+            connList.push({
+              fromId: supervisorNode.id,
+              toId: saNode.id,
+              isActive: saStatus === "running",
+              isCompleted: saStatus === "completed",
+            });
+          });
+
+          currentY += 140;
+        }
+
+        // -----------------------------------------------------------
+        // NODE 4: Coder Agent (Spawns on coder start/complete)
+        // -----------------------------------------------------------
+        const shouldShowCoder =
+          Boolean(coderStep) ||
+          (isCurrentRunActive && (Boolean(supervisorStep) || subagentNodeIds.length > 0) && !reviewerStep);
+
+        if (shouldShowCoder) {
+          const isDone = Boolean(coderStep);
+          const coderNode: CanvasNodeData = {
+            id: `run_${r._id}_coder`,
+            type: "coder",
+            title: "Coder Agent",
+            subtitle: "Targeted Unified Diff Patch",
+            status: isDone ? "completed" : "running",
+            iconName: "Code2",
+            colorScheme: "blue",
+            runId: r._id,
+            turnNumber,
+            rawStep: coderStep,
+            details: coderStep?.details,
+            metrics: {
+              patchApplied: coderStep?.details?.patch_applied,
+              attempt: coderStep?.details?.attempt,
+            },
+            position: { x: turnCenterX, y: currentY },
+          };
+
+          nodeList.push(coderNode);
+          rects[coderNode.id] = { x: turnCenterX, y: currentY, width: NODE_WIDTH, height: NODE_HEIGHT };
+
+          if (subagentNodeIds.length > 0) {
+            subagentNodeIds.forEach((sId) => {
+              connList.push({
+                fromId: sId,
+                toId: coderNode.id,
+                isActive: !isDone && isCurrentRunActive,
+                isCompleted: isDone,
+              });
+            });
+          } else if (lastNodeInTurn) {
+            connList.push({
+              fromId: lastNodeInTurn,
+              toId: coderNode.id,
+              isActive: !isDone && isCurrentRunActive,
+              isCompleted: isDone,
+            });
+          }
+
+          lastNodeInTurn = coderNode.id;
+          currentY += 140;
+        }
+
+        // -----------------------------------------------------------
+        // NODE 5: Security Reviewer (Spawns on reviewer start/complete)
+        // -----------------------------------------------------------
+        const shouldShowReviewer =
+          Boolean(reviewerStep) ||
+          (isCurrentRunActive && Boolean(coderStep) && !testerStep && !isWaitingApproval);
+
+        if (shouldShowReviewer) {
+          const isDone = Boolean(reviewerStep);
+          const reviewerNode: CanvasNodeData = {
+            id: `run_${r._id}_reviewer`,
+            type: "reviewer",
+            title: "Security & AST Review",
+            subtitle: "Secrets & Vulnerability Scan",
+            status: isDone ? "completed" : "running",
+            iconName: "ShieldCheck",
+            colorScheme: "emerald",
+            runId: r._id,
+            turnNumber,
+            rawStep: reviewerStep,
+            details: reviewerStep?.details,
+            metrics: {
+              score: reviewerStep?.details?.score || 100,
+            },
+            position: { x: turnCenterX, y: currentY },
+          };
+
+          nodeList.push(reviewerNode);
+          rects[reviewerNode.id] = { x: turnCenterX, y: currentY, width: NODE_WIDTH, height: NODE_HEIGHT };
+
+          if (lastNodeInTurn) {
+            connList.push({
+              fromId: lastNodeInTurn,
+              toId: reviewerNode.id,
+              isActive: !isDone && isCurrentRunActive,
+              isCompleted: isDone,
+            });
+          }
+
+          lastNodeInTurn = reviewerNode.id;
+          currentY += 140;
+        }
+
+        // -----------------------------------------------------------
+        // NODE 6: Human Approval Gate (ONLY spawns if triggered)
+        // -----------------------------------------------------------
+        const shouldShowApproval =
+          Boolean(approvalStep) || isWaitingApproval;
+
+        if (shouldShowApproval) {
+          const isDone = Boolean(approvalStep) && !isWaitingApproval;
+          const approvalNode: CanvasNodeData = {
+            id: `run_${r._id}_approval`,
+            type: "approval",
+            title: "HITL Risk Gate",
+            subtitle: isWaitingApproval ? "User Action Required" : "Risk Evaluator Pass",
+            status: isWaitingApproval ? "waiting_approval" : "completed",
+            iconName: isWaitingApproval ? "ShieldAlert" : "ShieldCheck",
+            colorScheme: isWaitingApproval ? "amber" : "slate",
+            runId: r._id,
+            turnNumber,
+            rawStep: approvalStep,
+            details: approvalStep?.details,
+            metrics: {
+              riskReason: isWaitingApproval ? "Approval required before file changes" : undefined,
+            },
+            position: { x: turnCenterX, y: currentY },
+          };
+
+          nodeList.push(approvalNode);
+          rects[approvalNode.id] = { x: turnCenterX, y: currentY, width: NODE_WIDTH, height: NODE_HEIGHT };
+
+          if (lastNodeInTurn) {
+            connList.push({
+              fromId: lastNodeInTurn,
+              toId: approvalNode.id,
+              isActive: isWaitingApproval,
+              isCompleted: isDone,
+            });
+          }
+
+          lastNodeInTurn = approvalNode.id;
+          currentY += 140;
+        }
+
+        // -----------------------------------------------------------
+        // NODE 7: Sandbox Tester (Spawns on test execution)
+        // -----------------------------------------------------------
+        const shouldShowTester =
+          Boolean(testerStep) ||
+          (isCurrentRunActive && Boolean(reviewerStep) && !isWaitingApproval);
+
+        if (shouldShowTester) {
+          const isDone = Boolean(testerStep);
+          const testerNode: CanvasNodeData = {
+            id: `run_${r._id}_tester`,
+            type: "tester",
+            title: r.targetType === "esp32" ? "PlatformIO Flash & HIL" : "Docker Sandbox",
+            subtitle: r.targetType === "esp32" ? "Flash & Serial Verify" : "Pytest Test Suite",
+            status: isDone ? (isSuccess ? "completed" : "failed") : "running",
+            iconName: "Terminal",
+            colorScheme: "slate",
+            runId: r._id,
+            turnNumber,
+            rawStep: testerStep,
+            details: testerStep?.details,
+            metrics: {
+              testsPassed: testerStep?.details?.test_passed,
+            },
+            position: { x: turnCenterX, y: currentY },
+          };
+
+          nodeList.push(testerNode);
+          rects[testerNode.id] = { x: turnCenterX, y: currentY, width: NODE_WIDTH, height: NODE_HEIGHT };
+
+          if (lastNodeInTurn) {
+            connList.push({
+              fromId: lastNodeInTurn,
+              toId: testerNode.id,
+              isActive: !isDone && isCurrentRunActive,
+              isCompleted: isDone,
+            });
+          }
+
+          lastNodeInTurn = testerNode.id;
+          currentY += 140;
+        }
+
+        // -----------------------------------------------------------
+        // NODE 8: Outcome Node (Spawns on final verification)
+        // -----------------------------------------------------------
+        if (isSuccess || isFailed || isRolledBack) {
+          const outcomeNode: CanvasNodeData = {
+            id: `run_${r._id}_outcome`,
+            type: "outcome",
+            title: isSuccess ? `Turn ${turnNumber} Verified (Passed)` : "Turn Finished",
+            subtitle: isSuccess
+              ? "All sandbox tests passing"
+              : isRolledBack
+              ? "Auto-rolled back to clean git state"
+              : r.errorMessage || "Review logs",
+            status: isSuccess ? "completed" : "failed",
+            iconName: isSuccess ? "CheckCircle2" : isRolledBack ? "RotateCcw" : "XCircle",
+            colorScheme: isSuccess ? "emerald" : "rose",
+            runId: r._id,
+            turnNumber,
+            details: {
+              status: r.status,
+              appliedPatch: r.appliedPatch,
+              testOutput: r.testOutput,
+              errorMessage: r.errorMessage,
+            },
+            position: { x: turnCenterX, y: currentY },
+          };
+
+          nodeList.push(outcomeNode);
+          rects[outcomeNode.id] = { x: turnCenterX, y: currentY, width: NODE_WIDTH, height: NODE_HEIGHT };
+
+          if (lastNodeInTurn) {
+            connList.push({
+              fromId: lastNodeInTurn,
+              toId: outcomeNode.id,
+              isActive: false,
+              isCompleted: isSuccess,
+            });
+          }
+
+          lastNodeInTurn = outcomeNode.id;
+          currentY += 140;
+        }
+      }
+
+      // Track max height
+      if (currentY > maxOverallY) maxOverallY = currentY;
+
+      // Retain last node of this turn for cross-turn connection to next turn
+      previousTurnLastNodeId = lastNodeInTurn;
     });
 
-    currentY += 150;
+    const calculatedWidth = Math.max(1200, (displayRuns.length + 1) * COL_SPACING + 200);
+    const calculatedHeight = Math.max(1200, maxOverallY + 200);
 
-    // --- NODE 5: Human-in-the-Loop Approval Gate ---
-    let approvalStatus: CanvasNodeData["status"] = "idle";
-    if (isWaitingApproval) approvalStatus = "waiting_approval";
-    else if (approvalStep || isSuccess) approvalStatus = "completed";
-    else if (reviewerStep && isRunning) approvalStatus = "running";
-
-    const approvalNode: CanvasNodeData = {
-      id: "node_approval",
-      type: "approval",
-      title: "HITL Risk Gate",
-      subtitle: isWaitingApproval ? "User Action Required" : "Risk Evaluator Pass",
-      status: approvalStatus,
-      iconName: isWaitingApproval ? "ShieldAlert" : "ShieldCheck",
-      colorScheme: isWaitingApproval ? "amber" : "slate",
-      rawStep: approvalStep,
-      details: approvalStep?.details,
-      metrics: {
-        riskReason: isWaitingApproval ? "Approval required to proceed" : undefined,
-      },
-      position: { x: CENTER_X, y: currentY },
+    return {
+      nodes: nodeList,
+      connections: connList,
+      nodeRects: rects,
+      canvasWidth: calculatedWidth,
+      canvasHeight: calculatedHeight,
     };
-    nodeList.push(approvalNode);
-    rects[approvalNode.id] = { x: CENTER_X, y: currentY, width: NODE_WIDTH, height: NODE_HEIGHT };
+  }, [displayRuns, steps, run]);
 
-    connList.push({
-      fromId: reviewerNode.id,
-      toId: approvalNode.id,
-      isActive: approvalStatus === "waiting_approval" || approvalStatus === "running",
-      isCompleted: approvalStatus === "completed",
-    });
-
-    currentY += 150;
-
-    // --- NODE 6: Docker Sandbox / PlatformIO Tester ---
-    let testerStatus: CanvasNodeData["status"] = "idle";
-    if (testerStep) testerStatus = isSuccess ? "completed" : "failed";
-    else if (approvalStatus === "completed" && isRunning) testerStatus = "running";
-
-    const testerNode: CanvasNodeData = {
-      id: "node_tester",
-      type: "tester",
-      title: run?.targetType === "esp32" ? "PlatformIO & HIL" : "Docker Sandbox",
-      subtitle: run?.targetType === "esp32" ? "Flash & Serial Verify" : "Pytest Test Suite",
-      status: testerStatus,
-      iconName: "Terminal",
-      colorScheme: "slate",
-      rawStep: testerStep,
-      details: testerStep?.details,
-      metrics: {
-        testsPassed: testerStep?.details?.test_passed,
-      },
-      position: { x: CENTER_X, y: currentY },
-    };
-    nodeList.push(testerNode);
-    rects[testerNode.id] = { x: CENTER_X, y: currentY, width: NODE_WIDTH, height: NODE_HEIGHT };
-
-    connList.push({
-      fromId: approvalNode.id,
-      toId: testerNode.id,
-      isActive: testerStatus === "running",
-      isCompleted: testerStatus === "completed",
-    });
-
-    currentY += 150;
-
-    // --- NODE 7: Workflow Outcome ---
-    let outcomeStatus: CanvasNodeData["status"] = "idle";
-    let outcomeTitle = "Pending";
-    let outcomeSub = "Awaiting execution";
-
-    if (isSuccess) {
-      outcomeStatus = "completed";
-      outcomeTitle = "Task Verified (Passed)";
-      outcomeSub = "All sandbox tests passing";
-    } else if (isRolledBack) {
-      outcomeStatus = "rolled_back";
-      outcomeTitle = "Rolled Back";
-      outcomeSub = "Reset to initial git commit";
-    } else if (isFailed) {
-      outcomeStatus = "failed";
-      outcomeTitle = "Execution Failed";
-      outcomeSub = run?.errorMessage || "Attempts exhausted";
-    }
-
-    const outcomeNode: CanvasNodeData = {
-      id: "node_outcome",
-      type: "outcome",
-      title: outcomeTitle,
-      subtitle: outcomeSub,
-      status: outcomeStatus,
-      iconName: isSuccess ? "CheckCircle2" : isRolledBack ? "RotateCcw" : "Clock",
-      colorScheme: isSuccess ? "emerald" : isRolledBack ? "rose" : "slate",
-      position: { x: CENTER_X, y: currentY },
-    };
-    nodeList.push(outcomeNode);
-    rects[outcomeNode.id] = { x: CENTER_X, y: currentY, width: NODE_WIDTH, height: NODE_HEIGHT };
-
-    connList.push({
-      fromId: testerNode.id,
-      toId: outcomeNode.id,
-      isActive: outcomeStatus === "running",
-      isCompleted: outcomeStatus === "completed",
-    });
-
-    return { nodes: nodeList, connections: connList, nodeRects: rects };
-  }, [run, steps]);
-
+  // Zoom handlers
   const handleZoomIn = () => setZoom((z) => Math.min(1.5, z + 0.1));
-  const handleZoomOut = () => setZoom((z) => Math.max(0.6, z - 0.1));
+  const handleZoomOut = () => setZoom((z) => Math.max(0.5, z - 0.1));
   const handleReset = () => {
     setZoom(1);
     setPan({ x: 0, y: 0 });
+  };
+
+  // Node selection handler with payload
+  const handleNodeClick = (nodeId: string) => {
+    const found = nodes.find((n) => n.id === nodeId);
+    onSelectNode(nodeId, found);
   };
 
   return (
@@ -401,16 +561,23 @@ export function WorkflowCanvas({
 
       {/* Main Graph Area */}
       <div
-        className="flex-1 w-full h-full overflow-auto relative p-12 transition-transform origin-top"
+        ref={containerRef}
+        className="flex-1 w-full h-full overflow-auto relative p-12 transition-transform origin-top-left"
         style={{
           transform: `scale(${zoom}) translate(${pan.x}px, ${pan.y}px)`,
         }}
       >
-        <div className="relative min-w-[1100px] min-h-[1250px] mx-auto pb-32">
+        <div
+          className="relative mx-auto pb-40"
+          style={{
+            minWidth: `${canvasWidth}px`,
+            minHeight: `${canvasHeight}px`,
+          }}
+        >
           {/* SVG Connector Wires */}
           <ConnectorWires connections={connections} nodeRects={nodeRects} />
 
-          {/* Render All Workflow Nodes */}
+          {/* Render All Dynamically Spawned Workflow Nodes */}
           {nodes.map((node) => {
             const pos = node.position || { x: 0, y: 0 };
             return (
@@ -425,7 +592,7 @@ export function WorkflowCanvas({
                 <WorkflowNode
                   node={node}
                   isSelected={selectedNodeId === node.id}
-                  onSelect={onSelectNode}
+                  onSelect={handleNodeClick}
                 />
               </div>
             );
