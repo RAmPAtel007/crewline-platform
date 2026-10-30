@@ -40,7 +40,51 @@ export function WorkflowCanvas({
 
     const NODE_WIDTH = 280;
     const NODE_HEIGHT = 110;
-    const COL_SPACING = 370;
+    const SUB_SPACING = 310;
+    const TURN_GUTTER = 160;
+
+    // Pre-calculate dynamic turn layouts based on subagent counts to prevent horizontal overlap
+    let currentLeft = displayRuns.length === 1 ? 420 : 100;
+    const turnLayouts = displayRuns.map((r, idx) => {
+      let turnSteps = steps.filter((s) => s.runId === r._id);
+      if (turnSteps.length === 0 && r._id === run?._id) {
+        turnSteps = steps;
+      }
+      const supervisorStep = turnSteps.find(
+        (s) => s.nodeName === "supervisor" || s.nodeName === "planner"
+      );
+      let subCount = 0;
+      if (supervisorStep?.details?.subagents?.length) {
+        subCount = supervisorStep.details.subagents.length;
+      } else {
+        subCount = turnSteps.filter((s) => s.nodeName.startsWith("subagent:")).length;
+      }
+
+      const turnContentWidth =
+        subCount > 1 ? (subCount - 1) * SUB_SPACING + NODE_WIDTH : NODE_WIDTH;
+      const halfSpan = subCount > 1 ? ((subCount - 1) * SUB_SPACING) / 2 : 0;
+
+      if (displayRuns.length === 1) {
+        currentLeft = Math.max(100, Math.round((1200 - turnContentWidth) / 2));
+      }
+
+      const turnMinX = currentLeft;
+      const turnCenterX = currentLeft + halfSpan;
+      const turnMaxX = currentLeft + turnContentWidth;
+
+      const layout = {
+        subCount,
+        turnWidth: turnContentWidth,
+        halfSpan,
+        turnMinX,
+        turnCenterX,
+        turnMaxX,
+        gutterXFromPrev: idx > 0 ? Math.round(currentLeft - TURN_GUTTER / 2) : 0,
+      };
+
+      currentLeft = turnMaxX + TURN_GUTTER;
+      return layout;
+    });
 
     let previousTurnLastNodeId: string | null = null;
     let maxOverallY = 600;
@@ -68,9 +112,9 @@ export function WorkflowCanvas({
       const approvalStep = stepMap.get("approval");
       const testerStep = stepMap.get("tester");
 
-      // Column position for this turn
-      const turnCenterX =
-        displayRuns.length === 1 ? 460 : 180 + turnIdx * COL_SPACING;
+      // Dynamic column center position for this turn
+      const turnLayout = turnLayouts[turnIdx];
+      const turnCenterX = turnLayout.turnCenterX;
 
       let currentY = 50;
       let lastNodeInTurn: string | null = null;
@@ -113,6 +157,7 @@ export function WorkflowCanvas({
           isCompleted: !isCurrentRunActive,
           isCrossTurn: true,
           label: `Turn ${turnNumber} (Memory)`,
+          gutterX: turnLayout.gutterXFromPrev,
         });
       }
 
@@ -230,7 +275,7 @@ export function WorkflowCanvas({
         const subagentNodeIds: string[] = [];
         if (subagentsList.length > 0) {
           const count = subagentsList.length;
-          const subSpacing = 340;
+          const subSpacing = SUB_SPACING;
           const totalSubWidth = (count - 1) * subSpacing;
           const subStartX = turnCenterX - totalSubWidth / 2;
 
@@ -514,10 +559,7 @@ export function WorkflowCanvas({
       (max, n) => Math.max(max, (n.position?.x || 0) + NODE_WIDTH + 150),
       1200
     );
-    const calculatedWidth = Math.max(
-      maxNodeX,
-      (displayRuns.length + 1) * COL_SPACING + 200
-    );
+    const calculatedWidth = Math.max(maxNodeX, currentLeft + 150);
     const calculatedHeight = Math.max(1200, maxOverallY + 200);
 
     return {

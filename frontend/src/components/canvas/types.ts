@@ -34,4 +34,5 @@ export interface NodeConnection {
   isCompleted: boolean;
   isCrossTurn?: boolean;
   label?: string;
+  gutterX?: number;
 }

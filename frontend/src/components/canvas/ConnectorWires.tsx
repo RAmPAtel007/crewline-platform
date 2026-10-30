@@ -41,8 +41,37 @@ export function ConnectorWires({ connections, nodeRects }: ConnectorWiresProps) 
         const isSameTier = Math.abs(toRect.y - fromRect.y) < 60;
         const isHorizontal = Boolean(conn.isCrossTurn) || (isSameTier && Math.abs(toRect.x - fromRect.x) > 150);
         let x1: number, y1: number, x2: number, y2: number, pathData: string;
+        let badgeX = 0;
+        let badgeY = 0;
 
-        if (isHorizontal) {
+        if (conn.isCrossTurn) {
+          // Cross-turn memory route:
+          // Exit right port of Outcome node, travel up through empty vertical gutter, enter left port of Prompt node
+          x1 = fromRect.x + fromRect.width;
+          y1 = fromRect.y + fromRect.height / 2;
+          x2 = toRect.x;
+          y2 = toRect.y + toRect.height / 2;
+
+          const gx = conn.gutterX ? Math.max(x1 + 30, Math.min(x2 - 30, conn.gutterX)) : Math.round((x1 + x2) / 2);
+          const r = 24;
+
+          if (y1 > y2 + 2 * r) {
+            // Elegant rounded conduit through the empty vertical gutter channel
+            pathData =
+              `M ${x1} ${y1} ` +
+              `L ${gx - r} ${y1} ` +
+              `Q ${gx} ${y1}, ${gx} ${y1 - r} ` +
+              `L ${gx} ${y2 + r} ` +
+              `Q ${gx} ${y2}, ${gx + r} ${y2} ` +
+              `L ${x2} ${y2}`;
+          } else {
+            const dx = Math.max(70, Math.abs(x2 - x1) * 0.45);
+            pathData = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+          }
+
+          badgeX = gx;
+          badgeY = y2 + 36;
+        } else if (isHorizontal) {
           // Horizontal S-curve from Right edge of Source to Left edge of Target
           x1 = fromRect.x + fromRect.width;
           y1 = fromRect.y + fromRect.height / 2;
@@ -51,6 +80,8 @@ export function ConnectorWires({ connections, nodeRects }: ConnectorWiresProps) 
 
           const dx = Math.max(70, Math.abs(x2 - x1) * 0.45);
           pathData = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+          badgeX = (x1 + x2) / 2;
+          badgeY = (y1 + y2) / 2;
         } else {
           // Vertical flow from Bottom of Source to Top of Target
           x1 = fromRect.x + fromRect.width / 2;
@@ -60,6 +91,8 @@ export function ConnectorWires({ connections, nodeRects }: ConnectorWiresProps) 
 
           const dy = Math.max(40, Math.abs(y2 - y1) * 0.5);
           pathData = `M ${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}`;
+          badgeX = (x1 + x2) / 2;
+          badgeY = (y1 + y2) / 2;
         }
 
         let strokeColor = "#cbd5e1"; // default pending wire
@@ -73,7 +106,7 @@ export function ConnectorWires({ connections, nodeRects }: ConnectorWiresProps) 
           isAnimated = true;
           filter = "url(#wireGlow)";
         } else if (conn.isCompleted) {
-          strokeColor = isHorizontal ? "#6366f1" : "#10b981";
+          strokeColor = conn.isCrossTurn ? "#8b5cf6" : isHorizontal ? "#6366f1" : "#10b981";
           strokeWidth = 2.5;
         }
 
@@ -100,17 +133,17 @@ export function ConnectorWires({ connections, nodeRects }: ConnectorWiresProps) 
               strokeLinecap="round"
             />
 
-            {/* Optional Wire Badge Label (e.g. Next Turn) */}
+            {/* Optional Wire Badge Label (e.g. Next Turn Memory) */}
             {conn.label && (
-              <g transform={`translate(${(x1 + x2) / 2}, ${(y1 + y2) / 2})`}>
+              <g transform={`translate(${badgeX}, ${badgeY})`}>
                 <rect
-                  x="-55"
+                  x="-58"
                   y="-12"
-                  width="110"
+                  width="116"
                   height="24"
                   rx="12"
                   fill="#ffffff"
-                  stroke={isHorizontal ? "#6366f1" : "#10b981"}
+                  stroke={conn.isCrossTurn ? "#8b5cf6" : isHorizontal ? "#6366f1" : "#10b981"}
                   strokeWidth="1.5"
                   className="shadow-sm"
                 />
@@ -118,8 +151,8 @@ export function ConnectorWires({ connections, nodeRects }: ConnectorWiresProps) 
                   x="0"
                   y="4"
                   textAnchor="middle"
-                  fill={isHorizontal ? "#4f46e5" : "#047857"}
-                  fontSize="10"
+                  fill={conn.isCrossTurn ? "#7c3aed" : isHorizontal ? "#4f46e5" : "#047857"}
+                  fontSize="9.5"
                   fontWeight="600"
                   fontFamily="monospace"
                 >
