@@ -14,6 +14,108 @@ interface WorkflowCanvasProps {
   onSelectNode: (nodeId: string, nodeData?: CanvasNodeData) => void;
 }
 
+interface N8nPalette {
+  bg: string;
+  border: string;
+  headerBg: string;
+  headerText: string;
+  headerBorder: string;
+  dot: string;
+}
+
+const N8N_PALETTES: N8nPalette[] = [
+  {
+    bg: "bg-purple-50/45",
+    border: "border-purple-300/80",
+    headerBg: "bg-purple-100/90",
+    headerText: "text-purple-900",
+    headerBorder: "border-purple-200/90",
+    dot: "bg-purple-600",
+  },
+  {
+    bg: "bg-amber-50/45",
+    border: "border-amber-300/80",
+    headerBg: "bg-amber-100/90",
+    headerText: "text-amber-900",
+    headerBorder: "border-amber-200/90",
+    dot: "bg-amber-600",
+  },
+  {
+    bg: "bg-emerald-50/45",
+    border: "border-emerald-300/80",
+    headerBg: "bg-emerald-100/90",
+    headerText: "text-emerald-900",
+    headerBorder: "border-emerald-200/90",
+    dot: "bg-emerald-600",
+  },
+  {
+    bg: "bg-sky-50/45",
+    border: "border-sky-300/80",
+    headerBg: "bg-sky-100/90",
+    headerText: "text-sky-900",
+    headerBorder: "border-sky-200/90",
+    dot: "bg-sky-600",
+  },
+  {
+    bg: "bg-rose-50/45",
+    border: "border-rose-300/80",
+    headerBg: "bg-rose-100/90",
+    headerText: "text-rose-900",
+    headerBorder: "border-rose-200/90",
+    dot: "bg-rose-600",
+  },
+];
+
+function getShortTaskContext(desc?: string): string {
+  if (!desc) return "Task";
+  const cleaned = desc.trim();
+  const stripped = cleaned
+    .replace(/^(please\s+|can\s+you\s+|i\s+want\s+(?:to\s+)?|now\s+)+/i, "")
+    .trim();
+
+  if (/next(?:\.js)?\s+(?:app|application|project|base)/i.test(stripped)) {
+    return "Next.js App Setup";
+  }
+  if (/cow/i.test(stripped)) {
+    return "Cow Research";
+  }
+  if (/motor/i.test(stripped)) {
+    return "Motor Price Agent";
+  }
+  if (/delete\s+(?:the\s+)?(?:folder\s+)?([a-zA-Z0-9_\-\.]+)/i.test(stripped)) {
+    const match = stripped.match(/delete\s+(?:the\s+)?(?:folder\s+)?([a-zA-Z0-9_\-\.]+)/i);
+    return `Delete ${match ? match[1] : "Folder"}`;
+  }
+  if (/test|unit\s*test/i.test(stripped)) {
+    return "Test Suite";
+  }
+  if (/refactor/i.test(stripped)) {
+    return "Code Refactor";
+  }
+
+  const words = stripped.split(/\s+/);
+  if (words.length <= 3) {
+    return words.map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(" ");
+  }
+  const candidate = words
+    .slice(0, 3)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+    .join(" ");
+  return candidate.length > 22 ? candidate.slice(0, 20) + "…" : candidate;
+}
+
+interface TurnSectionFrame {
+  id: string;
+  turnNumber: number;
+  taskTitle: string;
+  status: "running" | "completed" | "failed" | "waiting_approval" | "rolled_back";
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  palette: N8nPalette;
+}
+
 export function WorkflowCanvas({
   run,
   runs = [],
@@ -33,10 +135,11 @@ export function WorkflowCanvas({
   }, [runs, run]);
 
   // Dynamically build graph nodes and wires step-by-step across all turns
-  const { nodes, connections, nodeRects, canvasWidth, canvasHeight } = useMemo(() => {
+  const { nodes, connections, nodeRects, turnFrames, canvasWidth, canvasHeight } = useMemo(() => {
     const nodeList: CanvasNodeData[] = [];
     const connList: NodeConnection[] = [];
     const rects: Record<string, { x: number; y: number; width: number; height: number }> = {};
+    const frames: TurnSectionFrame[] = [];
 
     const NODE_WIDTH = 280;
     const NODE_HEIGHT = 110;
@@ -116,7 +219,8 @@ export function WorkflowCanvas({
       const turnLayout = turnLayouts[turnIdx];
       const turnCenterX = turnLayout.turnCenterX;
 
-      let currentY = 50;
+      const turnStartY = 20;
+      let currentY = 88;
       let lastNodeInTurn: string | null = null;
 
       // -------------------------------------------------------------
@@ -127,8 +231,8 @@ export function WorkflowCanvas({
       const promptNode: CanvasNodeData = {
         id: promptNodeId,
         type: "prompt",
-        title: `Turn ${turnNumber}: Prompt Input`,
-        subtitle: r.taskDescription || "Autonomous Task Prompt",
+        title: "Task Requirements",
+        subtitle: r.taskDescription || "Autonomous Task Execution",
         status: isCurrentRunActive ? "running" : "completed",
         iconName: "MessageSquareCode",
         colorScheme: "violet",
@@ -551,6 +655,31 @@ export function WorkflowCanvas({
       // Track max height
       if (currentY > maxOverallY) maxOverallY = currentY;
 
+      // ONLY record bounding frame once the turn/task has COMPLETED (not in live runtime)
+      if (!isCurrentRunActive) {
+        const palette = N8N_PALETTES[turnIdx % N8N_PALETTES.length];
+        const turnFrameHeight = Math.max(340, currentY + 24 - turnStartY);
+        frames.push({
+          id: `turn_frame_${r._id}`,
+          turnNumber,
+          taskTitle: getShortTaskContext(r.taskDescription),
+          status: isSuccess
+            ? "completed"
+            : isFailed
+            ? "failed"
+            : isWaitingApproval
+            ? "waiting_approval"
+            : isRolledBack
+            ? "rolled_back"
+            : "completed",
+          x: turnLayout.turnMinX - 24,
+          y: turnStartY,
+          width: turnLayout.turnWidth + 48,
+          height: turnFrameHeight,
+          palette,
+        });
+      }
+
       // Retain last node of this turn for cross-turn connection to next turn
       previousTurnLastNodeId = lastNodeInTurn;
     });
@@ -566,6 +695,7 @@ export function WorkflowCanvas({
       nodes: nodeList,
       connections: connList,
       nodeRects: rects,
+      turnFrames: frames,
       canvasWidth: calculatedWidth,
       canvasHeight: calculatedHeight,
     };
@@ -631,6 +761,32 @@ export function WorkflowCanvas({
             minHeight: `${canvasHeight}px`,
           }}
         >
+          {/* Subtle Turn Section Frames (Rendered ONLY after turn completes, with n8n colors) */}
+          {turnFrames.map((frame) => (
+            <div
+              key={frame.id}
+              className={`absolute pointer-events-none rounded-2xl border border-dashed ${frame.palette.border} ${frame.palette.bg} transition-all duration-300`}
+              style={{
+                left: `${frame.x}px`,
+                top: `${frame.y}px`,
+                width: `${frame.width}px`,
+                height: `${frame.height}px`,
+              }}
+            >
+              {/* Subtle Section Header Tag (Clean n8n style) */}
+              <div
+                className={`absolute top-3 left-4 flex items-center gap-1.5 px-2.5 py-1 ${frame.palette.headerBg} border ${frame.palette.headerBorder} rounded-lg text-[11px] ${frame.palette.headerText} shadow-[0_1px_2px_rgba(0,0,0,0.03)] select-none whitespace-nowrap`}
+              >
+                <span className="font-bold whitespace-nowrap">Turn {frame.turnNumber}</span>
+                <span className="opacity-40">•</span>
+                <span className="font-semibold truncate max-w-[200px]">
+                  {frame.taskTitle}
+                </span>
+                <span className={`w-1.5 h-1.5 rounded-full ${frame.palette.dot} ml-0.5 flex-shrink-0`} />
+              </div>
+            </div>
+          ))}
+
           {/* SVG Connector Wires */}
           <ConnectorWires connections={connections} nodeRects={nodeRects} />
 
