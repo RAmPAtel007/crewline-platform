@@ -3,7 +3,8 @@ from datetime import datetime, timezone
 from langchain_core.messages import SystemMessage, HumanMessage
 
 from app.orchestrator.state import CrewlineState
-from app.tools.git_tools import get_repo_files, format_files_for_prompt, apply_unified_diff, rollback_repo
+from app.tools.git_tools import get_repo_files, format_files_for_prompt, apply_unified_diff, rollback_repo, delete_folder_by_task
+from app.tools.approval_evaluator import evaluate_patch_risk, is_delete_all_request, is_delete_folder_request, extract_folder_name_from_task
 from app.tools.llm import get_llm_client, extract_diff_from_markdown
 from app.db.convex_client import convex_service
 from app.config import settings
@@ -196,40 +197,56 @@ def coder_node(state: CrewlineState) -> CrewlineState:
             logger.error(f"Gemini LLM invocation failed: {e}")
             patch_error = f"LLM error: {str(e)}"
 
-    if raw_response and not patch_error:
-        from app.tools.approval_evaluator import evaluate_patch_risk, is_delete_all_request
-        if is_delete_all_request(task_desc):
-            # For complete repository wipes, do NOT execute destructive wipe before approval!
-            diff_patch = (
-                "# Repository Wipe Requested: All non-git files and folders will be removed upon human approval.\n"
-                "diff --git a/ALL_FILES_AND_FOLDERS b/dev/null\n"
-                "deleted file mode 100644\n"
-                "--- a/ALL_FILES_AND_FOLDERS\n"
-                "+++ /dev/null\n"
-            )
+    if is_delete_all_request(task_desc):
+        # For complete repository wipes, do NOT execute destructive wipe before approval!
+        diff_patch = (
+            "# Repository Wipe Requested: All non-git files and folders will be removed upon human approval.\n"
+            "diff --git a/ALL_FILES_AND_FOLDERS b/dev/null\n"
+            "deleted file mode 100644\n"
+            "--- a/ALL_FILES_AND_FOLDERS\n"
+            "+++ /dev/null\n"
+        )
+        patch_applied = True
+        patch_error = None
+    elif is_delete_folder_request(task_desc):
+        folder_target = extract_folder_name_from_task(task_desc) or "folder"
+        diff_patch = (
+            f"# Folder Deletion Requested: Directory '{folder_target}' and all its contents will be permanently deleted upon approval.\n"
+            f"diff --git a/{folder_target} b/dev/null\n"
+            f"deleted file mode 100644\n"
+            f"--- a/{folder_target}\n"
+            f"+++ /dev/null\n"
+        )
+        needs_appr, _ = evaluate_patch_risk(task_desc, diff_patch, files_map)
+        if needs_appr:
+            # Human approval is required before permanently wiping folder contents
             patch_applied = True
             patch_error = None
         else:
-            diff_patch = extract_diff_from_markdown(raw_response)
-            if not diff_patch:
-                patch_error = "LLM output did not contain a valid unified diff format."
+            del_ok, del_msg = delete_folder_by_task(repo_path, task_desc)
+            patch_applied = del_ok
+            patch_error = None if del_ok else del_msg
+    elif raw_response and not patch_error:
+        diff_patch = extract_diff_from_markdown(raw_response)
+        if not diff_patch:
+            patch_error = "LLM output did not contain a valid unified diff format."
+        else:
+            needs_appr, _ = evaluate_patch_risk(task_desc, diff_patch, files_map)
+            if needs_appr:
+                # Do not apply destructive diff to working tree before human approval!
+                patch_applied = True
+                patch_error = None
             else:
-                needs_appr, _ = evaluate_patch_risk(task_desc, diff_patch, files_map)
-                if needs_appr:
-                    # Do not apply destructive diff to working tree before human approval!
+                # Reset uncommitted changes from prior failed attempts before applying fresh patch
+                if attempts > 1:
+                    rollback_repo(repo_path, state.get("initial_commit"))
+                success, err = apply_unified_diff(repo_path, diff_patch)
+                if success:
                     patch_applied = True
                     patch_error = None
                 else:
-                    # Reset uncommitted changes from prior failed attempts before applying fresh patch
-                    if attempts > 1:
-                        rollback_repo(repo_path, state.get("initial_commit"))
-                    success, err = apply_unified_diff(repo_path, diff_patch)
-                    if success:
-                        patch_applied = True
-                        patch_error = None
-                    else:
-                        patch_applied = False
-                        patch_error = f"Git apply failed: {err}"
+                    patch_applied = False
+                    patch_error = f"Git apply failed: {err}"
 
     step_number = len(steps) + 1
     timestamp = datetime.now(timezone.utc).isoformat()

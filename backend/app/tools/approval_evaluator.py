@@ -38,6 +38,43 @@ def is_delete_all_request(task_desc: str) -> bool:
     )
 
 
+def is_delete_folder_request(task_desc: str) -> bool:
+    """Checks if user prompt requests deleting a specific folder or directory."""
+    if is_delete_all_request(task_desc):
+        return False
+    t = task_desc.lower()
+    return bool(
+        re.search(r"\b(delete|remove|rm|drop|erase)\s+(?:the\s+|a\s+|an\s+)?(?:folder|directory|dir)\b", t)
+        or re.search(r"\b(delete|remove|rm|drop|erase)\s+(?:the\s+|a\s+|an\s+)?([a-zA-Z0-9_\-\./\\]+)\s+(?:folder|directory|dir)\b", t)
+        or re.search(r"\b(?:folder|directory|dir)\s+(?:to\s+be\s+deleted|deleted)\b", t)
+        or re.search(r"\bdelete\s+(?:folder|directory)\b", t)
+    )
+
+
+def extract_folder_name_from_task(task_desc: str) -> Optional[str]:
+    """Extracts target folder name from prompt if specified."""
+    t = task_desc.strip()
+    # Match 'delete [the] folder [named/called] ["]foo["]'
+    m1 = re.search(
+        r"(?:delete|remove|rm|drop|erase)\s+(?:the\s+|a\s+|an\s+)?(?:folder|directory|dir)\s+(?:named\s+|called\s+)?[\"']?([a-zA-Z0-9_\-\./\\]+)[\"']?",
+        t,
+        re.IGNORECASE,
+    )
+    if m1 and m1.group(1).lower() not in {"and", "it", "the", "a", "an", "all", "everything", "file", "files"}:
+        return m1.group(1).strip("\"'").rstrip("/\\")
+
+    # Match 'delete [the] ["]foo["] folder'
+    m2 = re.search(
+        r"(?:delete|remove|rm|drop|erase)\s+(?:the\s+|a\s+|an\s+)?[\"']?([a-zA-Z0-9_\-\./\\]+)[\"']?\s+(?:folder|directory|dir)\b",
+        t,
+        re.IGNORECASE,
+    )
+    if m2 and m2.group(1).lower() not in {"and", "it", "the", "a", "an", "all", "everything", "file", "files"}:
+        return m2.group(1).strip("\"'").rstrip("/\\")
+
+    return None
+
+
 def evaluate_patch_risk(
     task_description: str,
     diff_patch: str,
@@ -55,6 +92,13 @@ def evaluate_patch_risk(
         return True, (
             "Are you sure you want to delete all files and folders in the repository? "
             "Human approval is required before permanently wiping all contents."
+        )
+
+    if is_delete_folder_request(task_description):
+        folder_target = extract_folder_name_from_task(task_description) or "folder"
+        return True, (
+            f"Are you sure you want to delete the folder '{folder_target}' and all its contents? "
+            f"Human approval is required before permanently deleting this directory."
         )
 
     if not diff_patch:

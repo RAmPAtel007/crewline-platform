@@ -447,3 +447,73 @@ def wipe_repo_contents(repo_path: str) -> Tuple[bool, str]:
         return True, f"Successfully wiped {deleted_count} items from repository."
     except Exception as e:
         return False, f"Failed to wipe repository: {str(e)}"
+
+
+def delete_folder_by_task(repo_path: str, task_desc: str) -> Tuple[bool, str]:
+    """
+    Locates and permanently deletes the targeted folder/directory from repo_path
+    matching user prompt instructions, and stages the deletion with git add -A.
+    """
+    import stat
+    from app.tools.approval_evaluator import extract_folder_name_from_task
+
+    path = Path(repo_path).resolve()
+    if not path.exists() or not path.is_dir():
+        return False, f"Target directory does not exist: {repo_path}"
+
+    def _remove_readonly(func, fpath, exc_info):
+        try:
+            os.chmod(fpath, stat.S_IWRITE)
+            func(fpath)
+        except Exception:
+            pass
+
+    cand_name = extract_folder_name_from_task(task_desc)
+    target_dirs: List[Path] = []
+
+    if cand_name:
+        # 1. Look for direct match
+        cand_path = (path / cand_name).resolve()
+        if cand_path.exists() and cand_path.is_dir() and cand_path != path:
+            target_dirs.append(cand_path)
+        else:
+            # 2. Case-insensitive search across repo
+            cand_lower = Path(cand_name).name.lower()
+            for root, dirs, _ in os.walk(path):
+                dirs[:] = [d for d in dirs if d != ".git" and d != "__pycache__"]
+                for d in dirs:
+                    if d.lower() == cand_lower or (Path(root) / d).resolve() == cand_path:
+                        target_dirs.append(Path(root) / d)
+    else:
+        # Prompt said 'delete a folder' / 'delete the folder' without a specific name
+        # Find all user subdirectories excluding protected ones
+        for item in path.iterdir():
+            if item.is_dir() and item.name not in {".git", "__pycache__", ".venv", "venv", "node_modules"}:
+                target_dirs.append(item)
+
+    if not target_dirs:
+        # If still not found, check if cand_name had a file extension or partial path
+        return False, f"Could not find matching directory '{cand_name or 'folder'}' in {repo_path}"
+
+    deleted_names = []
+    for t_dir in target_dirs:
+        try:
+            # Security safety check: never delete the root repo or .git
+            if t_dir == path or t_dir.name == ".git" or path not in t_dir.parents:
+                continue
+
+            rel = t_dir.relative_to(path).as_posix()
+            shutil.rmtree(t_dir, onerror=_remove_readonly)
+            deleted_names.append(rel)
+        except Exception as err:
+            logger.warning(f"Error removing directory {t_dir}: {err}")
+
+    if deleted_names:
+        try:
+            subprocess.run(["git", "add", "-A"], cwd=str(path), capture_output=True, text=True)
+        except Exception:
+            pass
+        return True, f"Successfully deleted folder(s): {', '.join(deleted_names)}"
+
+    return False, f"Failed to delete directory: {cand_name or 'folder'}"
+

@@ -182,3 +182,72 @@ def test_resume_task_after_approval_delete_all(tmp_path):
     assert not sub.exists()
     assert (tmp_path / ".git").exists()
 
+
+def test_is_delete_folder_request():
+    """Verify detection and name extraction of folder deletion requests."""
+    from app.tools.approval_evaluator import is_delete_folder_request, extract_folder_name_from_task
+
+    cases = [
+        ("delete the tests folder", True, "tests"),
+        ("delete folder my_docs", True, "my_docs"),
+        ("remove folder called src/components", True, "src/components"),
+        ("delete a folder", True, None),
+        ("delete folder", True, None),
+        ("Fix divide by zero in calc.py", False, None),
+    ]
+
+    for prompt, expected_is_del, expected_name in cases:
+        assert is_delete_folder_request(prompt) is expected_is_del, f"Failed is_del for: {prompt}"
+        if expected_name:
+            assert extract_folder_name_from_task(prompt) == expected_name, f"Failed name for: {prompt}"
+
+
+def test_delete_folder_by_task(tmp_path):
+    """Test that delete_folder_by_task physically deletes targeted directory and stages git change."""
+    from app.tools.git_tools import ensure_git_repo, delete_folder_by_task
+
+    ensure_git_repo(str(tmp_path))
+    target_folder = tmp_path / "docs"
+    target_folder.mkdir()
+    (target_folder / "guide.md").write_text("# Guide", encoding="utf-8")
+    keep_file = tmp_path / "main.py"
+    keep_file.write_text("print('hello')", encoding="utf-8")
+
+    success, msg = delete_folder_by_task(str(tmp_path), "delete the docs folder")
+    assert success is True
+    assert not target_folder.exists()
+    assert keep_file.exists()
+
+
+def test_resume_task_after_approval_delete_folder(tmp_path):
+    """Test that approving a delete folder task removes the directory and sets status to SUCCESS."""
+    from app.tools.git_tools import ensure_git_repo
+
+    ensure_git_repo(str(tmp_path))
+    folder_to_delete = tmp_path / "old_assets"
+    folder_to_delete.mkdir()
+    (folder_to_delete / "pic.png").write_text("data", encoding="utf-8")
+
+    task_id = "test-task-del-folder-888"
+    TASKS_DB[task_id] = TaskResponse(
+        task_id=task_id,
+        convex_run_id=None,
+        status="WAITING_APPROVAL",
+        repo_path=str(tmp_path),
+        task_description="delete the old_assets folder",
+        target_type="software",
+        attempts=1,
+        max_attempts=3,
+        created_at="2026-10-12T00:00:00Z",
+    )
+    STATES_DB[task_id] = {
+        "initial_commit": "HEAD",
+        "current_diff": "",
+        "requires_testing": False,
+    }
+
+    resp = resume_task_after_approval(task_id, approved=True)
+    assert resp.status == "SUCCESS"
+    assert not folder_to_delete.exists()
+
+

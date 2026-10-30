@@ -7,7 +7,7 @@ from langchain_core.messages import SystemMessage, HumanMessage
 
 from app.orchestrator.state import CrewlineState
 from app.tools.git_tools import get_repo_files, format_files_for_prompt
-from app.tools.approval_evaluator import is_delete_all_request
+from app.tools.approval_evaluator import is_delete_all_request, is_delete_folder_request, extract_folder_name_from_task
 from app.tools.llm import get_llm_client
 from app.db.convex_client import convex_service
 from app.config import settings
@@ -141,14 +141,20 @@ def detect_heuristic_archetype(task_desc: str) -> Tuple[str, bool, bool, bool, s
     """
     t = task_desc.lower()
 
-    # 1. Workspace / Wipe
-    if is_delete_all_request(task_desc) or re.search(r"\b(delete\s+all|wipe|clean\s+workspace|empty\s+this\s+folder)\b", t):
+    # 1. Workspace / Wipe / Folder Deletion
+    if is_delete_all_request(task_desc) or is_delete_folder_request(task_desc) or re.search(r"\b(delete\s+all|wipe|clean\s+workspace|empty\s+this\s+folder)\b", t):
+        folder_target = extract_folder_name_from_task(task_desc) or "folder"
+        plan_msg = (
+            "Workspace Management: Clean and wipe all files from target repository upon human approval."
+            if is_delete_all_request(task_desc)
+            else f"Workspace Management: Permanently delete target folder '{folder_target}' from repository upon human approval."
+        )
         return (
             "workspace_management",
             False,
             False,
             False,
-            "Workspace Management: Clean and wipe all files from target repository upon human approval.",
+            plan_msg,
             [
                 {
                     "id": "agent_workspace",
@@ -318,7 +324,7 @@ def supervisor_node(state: CrewlineState) -> CrewlineState:
         bool(re.search(r"\b(essay|poem|story|article|blog|txt\b|markdown|readme|write\s+about)\b", task_lower))
         and not any(code_kw in task_lower for code_kw in ["pytest", "def ", "class ", "api", "endpoint", "flask", "fastapi"])
     )
-    is_wipe = is_delete_all_request(task_desc)
+    is_wipe = is_delete_all_request(task_desc) or is_delete_folder_request(task_desc)
 
     codebase_ctx: Dict[str, Any] = {}
     if not is_pure_content and not is_wipe:

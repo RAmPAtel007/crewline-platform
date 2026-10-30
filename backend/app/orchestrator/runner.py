@@ -15,8 +15,8 @@ from fastapi import BackgroundTasks
 from app.orchestrator.state import CrewlineState
 from app.orchestrator.graph import build_crewline_graph
 from app.schemas.task import TaskRequest, TaskResponse, StepRecord
-from app.tools.git_tools import ensure_git_repo, get_git_diff, rollback_repo, apply_unified_diff, wipe_repo_contents
-from app.tools.approval_evaluator import is_delete_all_request
+from app.tools.git_tools import ensure_git_repo, get_git_diff, rollback_repo, apply_unified_diff, wipe_repo_contents, delete_folder_by_task
+from app.tools.approval_evaluator import is_delete_all_request, is_delete_folder_request
 from app.db.convex_client import convex_service
 from app.config import settings
 
@@ -370,14 +370,18 @@ def run_task_pipeline(
         completed_time = datetime.now(timezone.utc).isoformat()
         if final_state.get("status") == "WAITING_APPROVAL":
             final_status = "WAITING_APPROVAL"
+        elif final_state.get("status") == "SUCCESS":
+            final_status = "SUCCESS"
         elif final_state.get("test_passed"):
+            final_status = "SUCCESS"
+        elif not final_state.get("requires_testing", True) and not final_state.get("patch_error") and final_state.get("status") not in ("FAILED", "ROLLED_BACK"):
             final_status = "SUCCESS"
         elif final_state.get("status") == "ROLLED_BACK":
             final_status = "ROLLED_BACK"
         else:
             final_status = "FAILED"
 
-        applied_patch = get_git_diff(request.repo_path_or_url) if final_status == "SUCCESS" else final_state.get("current_diff")
+        applied_patch = get_git_diff(request.repo_path_or_url) or final_state.get("current_diff")
 
         step_records = [
             StepRecord(
@@ -530,6 +534,9 @@ def _run_resume_approval_pipeline(
     if is_delete_all_request(task_desc):
         logger.info(f"Task {task_id} approved for repository wipe. Deleting all files and folders...")
         apply_success, apply_err = wipe_repo_contents(repo_path)
+    elif is_delete_folder_request(task_desc):
+        logger.info(f"Task {task_id} approved for folder deletion. Deleting folder...")
+        apply_success, apply_err = delete_folder_by_task(repo_path, task_desc)
     else:
         apply_success, apply_err = apply_unified_diff(repo_path, diff_patch)
 
@@ -552,7 +559,7 @@ def _run_resume_approval_pipeline(
 
     # Run tests using Docker sandbox or fallback if required
     requires_testing = state.get("requires_testing", True)
-    if is_delete_all_request(task_desc):
+    if is_delete_all_request(task_desc) or is_delete_folder_request(task_desc):
         requires_testing = False
 
     if requires_testing:
