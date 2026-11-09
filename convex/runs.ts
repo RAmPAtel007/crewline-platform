@@ -11,6 +11,7 @@ export const createRun = mutation({
     modelName: v.string(),
     sessionId: v.optional(v.string()),
     sessionTurn: v.optional(v.number()),
+    commitSha: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const runId = await ctx.db.insert("runs", {
@@ -23,6 +24,7 @@ export const createRun = mutation({
       modelName: args.modelName,
       sessionId: args.sessionId,
       sessionTurn: args.sessionTurn,
+      commitSha: args.commitSha,
       createdAt: new Date().toISOString(),
     });
     return runId;
@@ -47,6 +49,7 @@ export const updateRunStatus = mutation({
     errorMessage: v.optional(v.string()),
     totalCost: v.optional(v.number()),
     totalTokens: v.optional(v.number()),
+    commitSha: v.optional(v.string()),
     completedAt: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
@@ -80,5 +83,61 @@ export const listRunsBySession = query({
       .withIndex("by_sessionId", (q) => q.eq("sessionId", args.sessionId))
       .order("asc")
       .collect();
+  },
+});
+
+// Mutation: Revert session by pruning runs and steps after targetTurn
+export const revertSessionToTurn = mutation({
+  args: {
+    sessionId: v.string(),
+    targetTurn: v.number(),
+  },
+  handler: async (ctx, args) => {
+    const sessionRuns = await ctx.db
+      .query("runs")
+      .withIndex("by_sessionId", (q) => q.eq("sessionId", args.sessionId))
+      .collect();
+
+    // Select all runs belonging to turns after targetTurn
+    const runsToDelete = sessionRuns.filter(
+      (r) => r.sessionTurn !== undefined && r.sessionTurn > args.targetTurn
+    );
+
+    for (const run of runsToDelete) {
+      // 1. Delete associated steps
+      const steps = await ctx.db
+        .query("steps")
+        .withIndex("by_runId", (q) => q.eq("runId", run._id))
+        .collect();
+      for (const step of steps) {
+        await ctx.db.delete(step._id);
+      }
+
+      // 2. Delete associated artifacts
+      const artifacts = await ctx.db
+        .query("artifacts")
+        .withIndex("by_runId", (q) => q.eq("runId", run._id))
+        .collect();
+      for (const artifact of artifacts) {
+        await ctx.db.delete(artifact._id);
+      }
+
+      // 3. Delete associated approvals
+      const approvals = await ctx.db
+        .query("approvals")
+        .withIndex("by_runId", (q) => q.eq("runId", run._id))
+        .collect();
+      for (const approval of approvals) {
+        await ctx.db.delete(approval._id);
+      }
+
+      // 4. Delete the run document
+      await ctx.db.delete(run._id);
+    }
+
+    return {
+      deletedRunsCount: runsToDelete.length,
+      remainingRunsCount: sessionRuns.length - runsToDelete.length,
+    };
   },
 });

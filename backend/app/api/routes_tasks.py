@@ -38,6 +38,33 @@ class ApproveRequest(BaseModel):
     branch_name: Optional[str] = None
 
 
+class RevertTaskRequest(BaseModel):
+    session_id: str
+    repo_path: str
+    target_turn: int
+    target_commit_sha: Optional[str] = None
+
+
+@router.post("/revert")
+def revert_to_turn(request: RevertTaskRequest):
+    """
+    Rolls back local repository files and git history to the exact snapshot of target_turn,
+    cleans all newer files on disk, prunes session memory, and prunes Convex records.
+    """
+    try:
+        from app.orchestrator.runner import revert_workspace_to_turn
+        result = revert_workspace_to_turn(
+            repo_path=request.repo_path,
+            session_id=request.session_id,
+            target_turn=request.target_turn,
+            target_commit_sha=request.target_commit_sha,
+        )
+        return result
+    except Exception as e:
+        logger.error(f"Error reverting session {request.session_id} to turn {request.target_turn}: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @router.post("/{task_id}/approve", response_model=TaskResponse)
 def approve_task(
     task_id: str,

@@ -2,6 +2,8 @@ import re
 import sys
 import uuid
 import logging
+import subprocess
+from pathlib import Path
 from datetime import datetime, timezone
 from typing import Dict, Optional, Any
 from rich.console import Console
@@ -67,6 +69,7 @@ def init_task_run(request: TaskRequest, task_id: Optional[str] = None) -> tuple[
             "turn": 1,
             "conversation_history": [],
             "applied_patches": [],
+            "turn_commits": {},
         }
         conv_history = []
     request.session_id = session_id
@@ -256,14 +259,18 @@ def auto_push_if_requested(
 
     # Always commit verified changes to git history
     clean_desc = task_description[:60].replace('"', '')
+    commit_sha = None
     try:
         subprocess.run(["git", "add", "-A"], cwd=repo_dir, capture_output=True)
         subprocess.run(["git", "commit", "-m", f"Crewline: {clean_desc}"], cwd=repo_dir, capture_output=True)
+        res_sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo_dir, capture_output=True, text=True)
+        if res_sha.returncode == 0 and res_sha.stdout.strip():
+            commit_sha = res_sha.stdout.strip()
     except Exception as e:
         logger.warning(f"Git auto-commit failed: {e}")
 
     if not push_wanted:
-        return None
+        return {"commit_sha": commit_sha}
 
     safe_print(f"[bold cyan]🚀 Executing requested push command automatically...[/bold cyan]")
 
@@ -329,7 +336,8 @@ def auto_push_if_requested(
         "success": True,
         "remote_url": remote_url,
         "branch": target_branch,
-        "pr_url": pr_url
+        "pr_url": pr_url,
+        "commit_sha": commit_sha,
     }
 
     if convex_run_id:
@@ -444,13 +452,37 @@ def run_task_pipeline(
             )
 
         # Commit changes to git and auto-push if commanded
+        turn_commit_sha = None
         if final_status == "SUCCESS":
-            auto_push_if_requested(
+            push_res = auto_push_if_requested(
                 repo_path=request.repo_path_or_url,
                 task_description=request.task_description,
                 convex_run_id=initial_state.get("convex_run_id"),
                 step_count=len(final_state.get("steps", [])) + 1
             )
+            if push_res and isinstance(push_res, dict):
+                turn_commit_sha = push_res.get("commit_sha")
+
+            if not turn_commit_sha:
+                try:
+                    res_sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(Path(request.repo_path_or_url).resolve()), capture_output=True, text=True)
+                    if res_sha.returncode == 0 and res_sha.stdout.strip():
+                        turn_commit_sha = res_sha.stdout.strip()
+                except Exception:
+                    pass
+
+            if convex_run_id and turn_commit_sha:
+                convex_service.update_run_status(
+                    run_id=convex_run_id,
+                    status=final_status,
+                    commit_sha=turn_commit_sha,
+                )
+
+            current_turn = initial_state.get("session_turn", 1)
+            if sess_id and sess_id in SESSIONS_DB and turn_commit_sha:
+                if "turn_commits" not in SESSIONS_DB[sess_id]:
+                    SESSIONS_DB[sess_id]["turn_commits"] = {}
+                SESSIONS_DB[sess_id]["turn_commits"][current_turn] = turn_commit_sha
 
         # Terminal Output
         console.print()
@@ -676,3 +708,90 @@ def resume_task_after_approval(
         task_resp.task_description,
         chosen_branch,
     )
+
+
+def revert_workspace_to_turn(
+    repo_path: str,
+    session_id: str,
+    target_turn: int,
+    target_commit_sha: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    Rolls back the local repository to the exact git commit of target_turn,
+    cleans all uncommitted/subsequent files on disk, prunes conversation memory in SESSIONS_DB,
+    and calls Convex to prune newer runs/steps.
+    """
+    repo_dir = str(Path(repo_path).resolve())
+    safe_print(f"[bold yellow]↺ Reverting local workspace {repo_dir} to Turn {target_turn}...[/bold yellow]")
+
+    # 1. Resolve commit SHA if not directly passed
+    if not target_commit_sha and session_id in SESSIONS_DB:
+        sess = SESSIONS_DB[session_id]
+        if "turn_commits" in sess:
+            target_commit_sha = sess["turn_commits"].get(target_turn)
+
+    # 2. Perform physical git rollback on local filesystem
+    git_reset_ok = False
+    git_msg = ""
+    try:
+        if target_commit_sha:
+            res1 = subprocess.run(["git", "reset", "--hard", target_commit_sha], cwd=repo_dir, capture_output=True, text=True)
+            res2 = subprocess.run(["git", "clean", "-fd"], cwd=repo_dir, capture_output=True, text=True)
+            if res1.returncode == 0:
+                git_reset_ok = True
+                git_msg = f"Reset local repository to snapshot {target_commit_sha[:8]} and removed newer files."
+                safe_print(f"[bold green]✔ {git_msg}[/bold green]")
+            else:
+                git_msg = f"git reset failed: {res1.stderr}"
+                safe_print(f"[bold red]✖ {git_msg}[/bold red]")
+        else:
+            # Fallback: find commit in git log corresponding to target turn
+            try:
+                log_proc = subprocess.run(
+                    ["git", "log", "--grep=Crewline:", "--oneline", "-n", "20"],
+                    cwd=repo_dir,
+                    capture_output=True,
+                    text=True,
+                )
+                lines = [l.strip() for l in log_proc.stdout.splitlines() if l.strip()]
+                if lines:
+                    chosen_sha = lines[-1].split()[0]
+                    res1 = subprocess.run(["git", "reset", "--hard", chosen_sha], cwd=repo_dir, capture_output=True, text=True)
+                    subprocess.run(["git", "clean", "-fd"], cwd=repo_dir, capture_output=True, text=True)
+                    git_reset_ok = (res1.returncode == 0)
+                    git_msg = f"Reset repository to commit {chosen_sha}."
+                    target_commit_sha = chosen_sha
+                else:
+                    subprocess.run(["git", "reset", "--hard", "HEAD"], cwd=repo_dir, capture_output=True, text=True)
+                    subprocess.run(["git", "clean", "-fd"], cwd=repo_dir, capture_output=True, text=True)
+                    git_reset_ok = True
+                    git_msg = "Reset workspace to clean working tree."
+            except Exception as e_log:
+                git_msg = f"Fallback git reset error: {e_log}"
+    except Exception as e:
+        git_msg = f"Failed to reset local files: {str(e)}"
+        logger.error(git_msg)
+
+    # 3. Prune in-memory session database in Python
+    if session_id in SESSIONS_DB:
+        sess = SESSIONS_DB[session_id]
+        sess["turn"] = target_turn
+        sess["conversation_history"] = [
+            h for h in sess.get("conversation_history", []) if h.get("turn", 0) <= target_turn
+        ]
+        if "turn_commits" in sess:
+            sess["turn_commits"] = {
+                t: c for t, c in sess["turn_commits"].items() if t <= target_turn
+            }
+
+    # 4. Prune Convex runs and steps
+    convex_res = convex_service.revert_session_to_turn(session_id, target_turn)
+
+    return {
+        "success": git_reset_ok,
+        "session_id": session_id,
+        "target_turn": target_turn,
+        "commit_sha": target_commit_sha,
+        "git_message": git_msg,
+        "convex_result": convex_res,
+    }

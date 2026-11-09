@@ -24,6 +24,7 @@ export default defineSchema({
     totalTokens: v.optional(v.number()),
     sessionId: v.optional(v.string()),
     sessionTurn: v.optional(v.number()),
+    commitSha: v.optional(v.string()),
     createdAt: v.string(),
     completedAt: v.optional(v.string()),
   })

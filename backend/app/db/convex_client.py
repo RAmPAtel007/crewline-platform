@@ -61,6 +61,7 @@ class ConvexService:
         error_message: Optional[str] = None,
         total_cost: Optional[float] = None,
         total_tokens: Optional[int] = None,
+        commit_sha: Optional[str] = None,
         completed_at: Optional[str] = None,
     ) -> bool:
         if not self.is_configured() or not run_id:
@@ -79,6 +80,8 @@ class ConvexService:
                 payload["totalCost"] = total_cost
             if total_tokens is not None:
                 payload["totalTokens"] = total_tokens
+            if commit_sha is not None:
+                payload["commitSha"] = commit_sha
             if completed_at is not None:
                 payload["completedAt"] = completed_at
 
@@ -87,6 +90,23 @@ class ConvexService:
         except Exception as e:
             logger.error(f"Convex update_run_status failed: {e}")
             return False
+
+    def revert_session_to_turn(self, session_id: str, target_turn: int) -> Dict[str, Any]:
+        """Prunes all runs, steps, and artifacts after target_turn for this session."""
+        if not self.is_configured() or not session_id:
+            return {"deletedRunsCount": 0}
+        try:
+            res = self.client.mutation(
+                "runs:revertSessionToTurn",
+                {
+                    "sessionId": session_id,
+                    "targetTurn": target_turn,
+                },
+            )
+            return res or {"deletedRunsCount": 0}
+        except Exception as e:
+            logger.error(f"Convex revert_session_to_turn failed: {e}")
+            return {"error": str(e), "deletedRunsCount": 0}
 
     def add_step(
         self,

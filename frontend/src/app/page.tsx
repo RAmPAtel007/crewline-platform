@@ -11,6 +11,7 @@ import { WorkflowCanvas } from "@/components/canvas/WorkflowCanvas";
 import { WorkspaceHeader } from "@/components/canvas/WorkspaceHeader";
 import { PersistentCommandBar } from "@/components/canvas/PersistentCommandBar";
 import { NodeInspectorDrawer } from "@/components/canvas/NodeInspectorDrawer";
+import { CodebaseExplorerDrawer } from "@/components/canvas/CodebaseExplorerDrawer";
 import { X, History, Sparkles, FolderCode } from "lucide-react";
 
 export default function DashboardPage() {
@@ -20,6 +21,7 @@ export default function DashboardPage() {
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedNodeData, setSelectedNodeData] = useState<any>(null);
   const [isHistoryDrawerOpen, setIsHistoryDrawerOpen] = useState<boolean>(false);
+  const [isCodebaseExplorerOpen, setIsCodebaseExplorerOpen] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
   // 1. Real-Time Query: List of all runs
@@ -239,6 +241,7 @@ export default function DashboardPage() {
         totalRuns={runs.length}
         onOpenHistory={() => setIsHistoryDrawerOpen(true)}
         onNewSession={handleNewSession}
+        onOpenCodebaseExplorer={() => setIsCodebaseExplorerOpen(true)}
       />
 
       {/* 2. Main Visual Canvas Area */}
@@ -253,6 +256,8 @@ export default function DashboardPage() {
               setSelectedNodeId(nodeId);
               if (nodeData) setSelectedNodeData(nodeData);
             }}
+            activeRepo={activeRepo}
+            sessionId={sessionId}
           />
         ) : (
           <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center text-slate-500 n8n-canvas-bg">
@@ -326,6 +331,13 @@ export default function DashboardPage() {
           </div>
         </div>
       )}
+
+      {/* 6. Slide-Over Interactive Codebase Explorer Drawer */}
+      <CodebaseExplorerDrawer
+        isOpen={isCodebaseExplorerOpen}
+        onClose={() => setIsCodebaseExplorerOpen(false)}
+        activeRepo={activeRepo}
+      />
     </div>
   );
 }

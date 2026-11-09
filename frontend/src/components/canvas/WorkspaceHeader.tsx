@@ -12,6 +12,7 @@ import {
   Plus,
   PlayCircle,
   Layers,
+  FolderTree,
 } from "lucide-react";
 
 interface WorkspaceHeaderProps {
@@ -22,6 +23,7 @@ interface WorkspaceHeaderProps {
   totalRuns: number;
   onOpenHistory: () => void;
   onNewSession: () => void;
+  onOpenCodebaseExplorer: () => void;
 }
 
 export function WorkspaceHeader({
@@ -32,6 +34,7 @@ export function WorkspaceHeader({
   totalRuns,
   onOpenHistory,
   onNewSession,
+  onOpenCodebaseExplorer,
 }: WorkspaceHeaderProps) {
   return (
     <header className="fixed top-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/90 px-6 py-2.5 shadow-xs">
@@ -49,12 +52,16 @@ export function WorkspaceHeader({
 
           <div className="h-4 w-px bg-slate-200 shrink-0 hidden sm:block" />
 
-          {/* Active Workspace Pill */}
+          {/* Active Workspace Pill (Click to open Codebase Explorer) */}
           <div className="flex items-center gap-2 min-w-0">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 text-slate-800 text-xs font-semibold shrink-0">
+            <button
+              onClick={onOpenCodebaseExplorer}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-800 text-xs font-semibold shrink-0 transition-colors cursor-pointer"
+              title="Click to open Codebase Explorer"
+            >
               <FolderCode className="w-3.5 h-3.5 text-blue-600" />
               <span className="truncate max-w-[200px] sm:max-w-xs">{activeRepo}</span>
-            </span>
+            </button>
 
             <span className="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-50 border border-slate-200/80 text-slate-500 text-[11px] font-mono shrink-0">
               Session #{sessionId.replace("sess-", "").slice(0, 6)} • Turn {turnCount}
@@ -95,6 +102,16 @@ export function WorkspaceHeader({
               Ready
             </span>
           )}
+
+          {/* Codebase Explorer Button */}
+          <button
+            onClick={onOpenCodebaseExplorer}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium border border-slate-200/80 transition-colors cursor-pointer"
+            title="Explore Repository Files, AST Symbols & Search"
+          >
+            <FolderTree className="w-3.5 h-3.5 text-blue-600" />
+            <span className="hidden sm:inline">Codebase</span>
+          </button>
 
           {/* Runs History Button */}
           <button

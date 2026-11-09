@@ -1,10 +1,13 @@
 "use client";
 
 import React, { useState, useMemo, useEffect, useRef } from "react";
+import { useMutation } from "convex/react";
+import { api } from "convex/_generated/api";
 import { CanvasNodeData, NodeConnection } from "./types";
 import { WorkflowNode } from "./WorkflowNode";
 import { ConnectorWires } from "./ConnectorWires";
-import { ZoomIn, ZoomOut, Maximize2, Sparkles, FolderCode, GitBranch } from "lucide-react";
+import { ZoomIn, ZoomOut, Maximize2, Sparkles, FolderCode, GitBranch, MoreVertical, RotateCcw } from "lucide-react";
+import { RevertConfirmationModal } from "./RevertConfirmationModal";
 
 interface WorkflowCanvasProps {
   run?: any;
@@ -12,6 +15,8 @@ interface WorkflowCanvasProps {
   steps?: any[];
   selectedNodeId: string | null;
   onSelectNode: (nodeId: string, nodeData?: CanvasNodeData) => void;
+  activeRepo?: string;
+  sessionId?: string;
 }
 
 interface N8nPalette {
@@ -106,6 +111,7 @@ function getShortTaskContext(desc?: string): string {
 
 interface TurnSectionFrame {
   id: string;
+  runId: string;
   turnNumber: number;
   taskTitle: string;
   status: "running" | "completed" | "failed" | "waiting_approval" | "rolled_back";
@@ -114,6 +120,7 @@ interface TurnSectionFrame {
   width: number;
   height: number;
   palette: N8nPalette;
+  commitSha?: string;
 }
 
 export function WorkflowCanvas({
@@ -122,10 +129,18 @@ export function WorkflowCanvas({
   steps = [],
   selectedNodeId,
   onSelectNode,
+  activeRepo,
+  sessionId,
 }: WorkflowCanvasProps) {
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [openMenuTurnId, setOpenMenuTurnId] = useState<string | null>(null);
+  const [revertModalTarget, setRevertModalTarget] = useState<TurnSectionFrame | null>(null);
+  const [isReverting, setIsReverting] = useState(false);
+  const [pruningTurnNumbers, setPruningTurnNumbers] = useState<number[]>([]);
   const containerRef = useRef<HTMLDivElement>(null);
+
+  const revertSessionMutation = useMutation(api.runs.revertSessionToTurn);
 
   // Normalize all runs in current workspace session (chronological order)
   const displayRuns = useMemo(() => {
@@ -661,6 +676,7 @@ export function WorkflowCanvas({
         const turnFrameHeight = Math.max(340, currentY + 24 - turnStartY);
         frames.push({
           id: `turn_frame_${r._id}`,
+          runId: r._id,
           turnNumber,
           taskTitle: getShortTaskContext(r.taskDescription),
           status: isSuccess
@@ -677,6 +693,7 @@ export function WorkflowCanvas({
           width: turnLayout.turnWidth + 48,
           height: turnFrameHeight,
           palette,
+          commitSha: r.commitSha,
         });
       }
 
@@ -715,8 +732,62 @@ export function WorkflowCanvas({
     onSelectNode(nodeId, found);
   };
 
+  // Revert Confirmation Handler: animates sequential pruning & calls backend + Convex
+  const handleConfirmRevert = async () => {
+    if (!revertModalTarget) return;
+    setIsReverting(true);
+
+    const targetTurn = revertModalTarget.turnNumber;
+    const allTurnNumbers = displayRuns
+      .map((r: any) => r.sessionTurn || 1)
+      .sort((a: number, b: number) => a - b);
+    const turnsToPrune = allTurnNumbers.filter((t: number) => t > targetTurn).reverse();
+
+    // 1. Animate sequential one-by-one pruning (from newest turn down to target)
+    for (const turnNum of turnsToPrune) {
+      setPruningTurnNumbers((prev) => [...prev, turnNum]);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+
+    // 2. Call backend API to physically rollback git & clean local files
+    try {
+      const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || "http://127.0.0.1:8000";
+      const targetRun = displayRuns.find((r: any) => (r.sessionTurn || 1) === targetTurn);
+      const sessId = sessionId || targetRun?.sessionId || run?.sessionId;
+      const repo = activeRepo || targetRun?.repoUrl || run?.repoUrl;
+
+      await fetch(`${backendUrl}/api/tasks/revert`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          session_id: sessId,
+          repo_path: repo,
+          target_turn: targetTurn,
+          target_commit_sha: revertModalTarget.commitSha || targetRun?.commitSha,
+        }),
+      });
+
+      // 3. Prune Convex database records (triggers reactive sync)
+      if (sessId) {
+        await revertSessionMutation({
+          sessionId: sessId,
+          targetTurn: targetTurn,
+        });
+      }
+    } catch (err) {
+      console.error("Revert execution error:", err);
+    } finally {
+      setIsReverting(false);
+      setRevertModalTarget(null);
+      setPruningTurnNumbers([]);
+    }
+  };
+
   return (
-    <div className="relative w-full h-full n8n-canvas-bg overflow-hidden flex flex-col select-none">
+    <div
+      onClick={() => setOpenMenuTurnId(null)}
+      className="relative w-full h-full n8n-canvas-bg overflow-hidden flex flex-col select-none"
+    >
       {/* Zoom / Canvas Controls (Floating Bottom-Left) */}
       <div className="absolute bottom-6 left-6 z-20 flex items-center gap-1 p-1 bg-white border border-slate-200/90 rounded-xl shadow-sm">
         <button
@@ -762,30 +833,71 @@ export function WorkflowCanvas({
           }}
         >
           {/* Subtle Turn Section Frames (Rendered ONLY after turn completes, with n8n colors) */}
-          {turnFrames.map((frame) => (
-            <div
-              key={frame.id}
-              className={`absolute pointer-events-none rounded-2xl border border-dashed ${frame.palette.border} ${frame.palette.bg} transition-all duration-300`}
-              style={{
-                left: `${frame.x}px`,
-                top: `${frame.y}px`,
-                width: `${frame.width}px`,
-                height: `${frame.height}px`,
-              }}
-            >
-              {/* Subtle Section Header Tag (Clean n8n style) */}
+          {turnFrames.map((frame) => {
+            const isPruning = pruningTurnNumbers.includes(frame.turnNumber);
+            const isMenuOpen = openMenuTurnId === frame.id;
+            return (
               <div
-                className={`absolute top-3 left-4 flex items-center gap-1.5 px-2.5 py-1 ${frame.palette.headerBg} border ${frame.palette.headerBorder} rounded-lg text-[11px] ${frame.palette.headerText} shadow-[0_1px_2px_rgba(0,0,0,0.03)] select-none whitespace-nowrap`}
+                key={frame.id}
+                className={`absolute rounded-2xl border border-dashed ${frame.palette.border} ${frame.palette.bg} transition-all duration-300 ${
+                  isMenuOpen ? "z-30 shadow-sm" : "z-0"
+                } ${
+                  isPruning ? "opacity-0 scale-95 pointer-events-none" : "opacity-100 scale-100"
+                }`}
+                style={{
+                  left: `${frame.x}px`,
+                  top: `${frame.y}px`,
+                  width: `${frame.width}px`,
+                  height: `${frame.height}px`,
+                }}
               >
-                <span className="font-bold whitespace-nowrap">Turn {frame.turnNumber}</span>
-                <span className="opacity-40">•</span>
-                <span className="font-semibold truncate max-w-[200px]">
-                  {frame.taskTitle}
-                </span>
-                <span className={`w-1.5 h-1.5 rounded-full ${frame.palette.dot} ml-0.5 flex-shrink-0`} />
+                {/* Subtle Section Header Tag (Clean n8n style) */}
+                <div
+                  className={`absolute top-3 left-4 flex items-center gap-1.5 px-2.5 py-1 ${frame.palette.headerBg} border ${frame.palette.headerBorder} rounded-lg text-[11px] ${frame.palette.headerText} shadow-[0_1px_2px_rgba(0,0,0,0.03)] select-none whitespace-nowrap pointer-events-none`}
+                >
+                  <span className="font-bold whitespace-nowrap">Turn {frame.turnNumber}</span>
+                  <span className="opacity-40">•</span>
+                  <span className="font-semibold truncate max-w-[200px]">
+                    {frame.taskTitle}
+                  </span>
+                  <span className={`w-1.5 h-1.5 rounded-full ${frame.palette.dot} ml-0.5 flex-shrink-0`} />
+                </div>
+
+                {/* Vertical Three-Dot Action Button on Top-Right */}
+                <div className="absolute top-3 right-4 pointer-events-auto z-40">
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setOpenMenuTurnId(openMenuTurnId === frame.id ? null : frame.id);
+                    }}
+                    className={`p-1.5 rounded-lg ${frame.palette.headerBg} border ${frame.palette.headerBorder} hover:brightness-95 text-slate-700 transition-colors cursor-pointer shadow-xs`}
+                    title={`Turn ${frame.turnNumber} options`}
+                  >
+                    <MoreVertical className="w-3.5 h-3.5" />
+                  </button>
+
+                  {/* Dropdown Menu (Strictly elevated in front with z-50 and shadow-2xl) */}
+                  {openMenuTurnId === frame.id && (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="absolute right-0 mt-1.5 w-44 bg-white rounded-xl shadow-2xl border border-slate-200 py-1 z-50 animate-in fade-in zoom-in-95 duration-100 ring-1 ring-black/5"
+                    >
+                      <button
+                        onClick={() => {
+                          setOpenMenuTurnId(null);
+                          setRevertModalTarget(frame);
+                        }}
+                        className="w-full px-3 py-2 text-left flex items-center gap-2 hover:bg-amber-50 text-slate-700 hover:text-amber-900 text-xs font-semibold transition-colors cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5 text-amber-600" />
+                        <span>Revert Changes</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
 
           {/* SVG Connector Wires */}
           <ConnectorWires connections={connections} nodeRects={nodeRects} />
@@ -793,6 +905,7 @@ export function WorkflowCanvas({
           {/* Render All Dynamically Spawned Workflow Nodes */}
           {nodes.map((node) => {
             const pos = node.position || { x: 0, y: 0 };
+            const isPruning = node.turnNumber !== undefined && pruningTurnNumbers.includes(node.turnNumber);
             return (
               <div
                 key={node.id}
@@ -800,7 +913,9 @@ export function WorkflowCanvas({
                   position: "absolute",
                   left: `${pos.x}px`,
                   top: `${pos.y}px`,
+                  zIndex: 10,
                 }}
+                className={isPruning ? "transition-all duration-300 opacity-0 scale-90 pointer-events-none" : "transition-all duration-300"}
               >
                 <WorkflowNode
                   node={node}
@@ -812,6 +927,19 @@ export function WorkflowCanvas({
           })}
         </div>
       </div>
+
+      {/* Revert Confirmation Modal */}
+      <RevertConfirmationModal
+        isOpen={Boolean(revertModalTarget)}
+        onClose={() => setRevertModalTarget(null)}
+        onConfirm={handleConfirmRevert}
+        isReverting={isReverting}
+        targetTurn={revertModalTarget?.turnNumber || 1}
+        taskTitle={revertModalTarget?.taskTitle || ""}
+        totalTurns={displayRuns.length}
+        repoPath={activeRepo || run?.repoUrl || "workspace"}
+        commitSha={revertModalTarget?.commitSha}
+      />
     </div>
   );
 }

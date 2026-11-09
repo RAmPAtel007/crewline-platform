@@ -93,3 +93,25 @@ def test_create_task_async_execution():
         assert res_get.json()["task_id"] == task_id
         assert res_get.json()["status"] == "SUCCESS"
         assert res_get.json()["attempts"] == 1
+
+
+def test_api_tasks_revert_endpoint():
+    """Verify POST /api/tasks/revert successfully triggers workspace rollback."""
+    source_toy = Path(__file__).resolve().parent.parent.parent / "toy_repos" / "math_calculator"
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        dest_toy = Path(tmpdir) / "math_calculator"
+        shutil.copytree(source_toy, dest_toy)
+
+        payload = {
+            "session_id": "test-api-revert-sess",
+            "repo_path": str(dest_toy),
+            "target_turn": 1,
+        }
+
+        res = client.post("/api/tasks/revert", json=payload)
+        assert res.status_code == 200
+        data = res.json()
+        assert data["success"] is True
+        assert data["target_turn"] == 1
+        assert "git_message" in data
