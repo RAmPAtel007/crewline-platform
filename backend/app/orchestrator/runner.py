@@ -374,22 +374,33 @@ def run_task_pipeline(
         # Cache state for resume/approval
         STATES_DB[task_id] = final_state
 
-        # Format Result & Status
+        applied_patch = get_git_diff(request.repo_path_or_url) or final_state.get("current_diff") or ""
+        is_wipe_task = bool(final_state.get("task_archetype") == "workspace_management")
+
+        # Format Result & Status with strict truth-in-completion verification
         completed_time = datetime.now(timezone.utc).isoformat()
         if final_state.get("status") == "WAITING_APPROVAL":
             final_status = "WAITING_APPROVAL"
-        elif final_state.get("status") == "SUCCESS":
-            final_status = "SUCCESS"
+        elif final_state.get("patch_error"):
+            final_status = "FAILED"
         elif final_state.get("test_passed"):
             final_status = "SUCCESS"
         elif not final_state.get("requires_testing", True) and not final_state.get("patch_error") and final_state.get("status") not in ("FAILED", "ROLLED_BACK"):
-            final_status = "SUCCESS"
+            if applied_patch.strip() or is_wipe_task:
+                final_status = "SUCCESS"
+            else:
+                final_status = "FAILED"
+                final_state["error_message"] = "Verification failed: No files were created or modified on disk."
+        elif final_state.get("status") == "SUCCESS":
+            if applied_patch.strip() or is_wipe_task:
+                final_status = "SUCCESS"
+            else:
+                final_status = "FAILED"
+                final_state["error_message"] = "Verification failed: No files were created or modified on disk."
         elif final_state.get("status") == "ROLLED_BACK":
             final_status = "ROLLED_BACK"
         else:
             final_status = "FAILED"
-
-        applied_patch = get_git_diff(request.repo_path_or_url) or final_state.get("current_diff")
 
         step_records = [
             StepRecord(

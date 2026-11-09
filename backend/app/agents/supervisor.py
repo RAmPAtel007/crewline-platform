@@ -15,122 +15,47 @@ from app.config import settings
 logger = logging.getLogger("crewline.supervisor")
 
 SUPERVISOR_SYSTEM_PROMPT = """You are the Lead Autonomous Supervisor and Engineering Director inside the Crewline platform.
-Your task is to analyze the user objective and construct an adaptive, dynamically tailored execution team and workflow.
-Do NOT use generic or static pipelines. Every task gets its own specific task archetype, specialized agent team, and pipeline stages.
+Your task is to analyze user objectives and decompose non-trivial software engineering tasks into specialized collaborative sub-agent teams.
 
-Task Archetypes:
-1. "content": For writing essays, documentation, text files (.txt), creative writing, stories, readme files, or research notes.
-   - requires_testing: false (No test suite / Docker sandbox needed)
-   - requires_review: false (No security AST scan needed)
-   - Typically decomposes into a Research Specialist (outlining facts/structure) and a Content Writer Specialist (drafting full content into target file).
+DECOMPOSITION PRINCIPLES:
+1. "is_multi_agent": true for ANY task that involves:
+   - Creating or scaffolding a new project, template, or application (React, Vite, Next.js, Node, FastAPI).
+   - Building multi-tier apps (Frontend UI + Backend API + Data services).
+   - Multi-file features, architectural refactoring, or media showcases.
+   - Writing extensive research, documentation, or content.
 
-2. "software_fullstack": For multi-tier web apps, live agent dashboards, price fetchers, APIs + UI, real-time monitors.
-   - requires_testing: true (Automated verification)
-   - requires_review: true (Security and AST verification)
-   - Decomposes into specialized collaborating agents (e.g., Live Data/Price Fetcher, Backend API Specialist, Dashboard UI Specialist).
+2. "is_multi_agent": false ONLY for:
+   - Atomic, targeted single-file bugfixes (e.g. "Fix divide by zero in calc.py", "Fix typo on line 12").
+   - Simple single-file script adjustments.
 
-3. "bugfix": For fixing bugs, syntax errors, logic problems, or refactoring in existing code files.
-   - requires_testing: true
-   - requires_review: true
-   - Typically a focused Code Implementation Specialist.
-
-4. "workspace_management": For deleting all files, repository wipe, cleanups, git remote sync.
-   - requires_testing: false
-   - requires_review: false
+3. Available Specialist Roles:
+   - "scaffold_specialist": Initializes directory structure, package.json/configs, index files, and framework boilerplate.
+   - "component_specialist": Builds starter components, routes, and custom application code.
+   - "frontend_specialist": Builds responsive web interfaces, dashboards, and client styling.
+   - "backend_specialist": Builds REST API endpoints, routing, controllers, and services.
+   - "data_specialist": Builds data collectors, polling engines, or database models.
+   - "asset_specialist": Finds and downloads high-resolution verified media and assets.
+   - "research_specialist": Gathers domain knowledge, outlines, and structural facts.
+   - "writer_specialist": Formats and drafts comprehensive documents into target text/markdown files.
+   - "code_specialist": Direct unified git diff generation for targeted code fixes.
 
 Return valid JSON with:
 {
-  "task_archetype": "content | software_fullstack | bugfix | workspace_management",
+  "task_archetype": "scaffold_project | software_fullstack | feature_engineering | content | bugfix | workspace_management",
   "is_multi_agent": boolean,
   "requires_testing": boolean,
   "requires_review": boolean,
-  "plan_summary": "High-level summary of what will be built and by whom",
+  "plan_summary": "Clear, detailed breakdown of how specialists will collaborate to achieve the goal",
   "subagents": [
     {
-      "id": "unique_snake_case_id",
-      "name": "Human-readable role name",
-      "role": "research_specialist | writer_specialist | data_specialist | backend_specialist | frontend_specialist | asset_specialist | code_specialist",
+      "id": "agent_role_unique",
+      "name": "Human-readable Specialist Title",
+      "role": "scaffold_specialist | component_specialist | data_specialist | backend_specialist | frontend_specialist | asset_specialist | research_specialist | writer_specialist | code_specialist",
       "goal": "Clear actionable instruction for what this sub-agent must produce",
-      "depends_on": ["list_of_agent_ids_for_input"]
+      "depends_on": ["upstream_agent_id_if_any"]
     }
   ]
 }
-
-Examples:
-- "Build an ai agent who fetches live price of a motor and shows it to me on dashboard":
-  {
-    "task_archetype": "software_fullstack",
-    "is_multi_agent": true,
-    "requires_testing": true,
-    "requires_review": true,
-    "plan_summary": "Multi-agent fleet: 1. Live Data Fetcher builds motor price poller, 2. Backend API serves price streams, 3. Frontend constructs live monitoring dashboard.",
-    "subagents": [
-      {
-        "id": "agent_data",
-        "name": "Live Price & Data Specialist",
-        "role": "data_specialist",
-        "goal": "Build motor price poller and stream generator with realistic live pricing",
-        "depends_on": []
-      },
-      {
-        "id": "agent_backend",
-        "name": "Backend API Specialist",
-        "role": "backend_specialist",
-        "goal": "Create server endpoints and service to serve motor prices to client",
-        "depends_on": ["agent_data"]
-      },
-      {
-        "id": "agent_frontend",
-        "name": "Dashboard UI Specialist",
-        "role": "frontend_specialist",
-        "goal": "Construct responsive real-time dashboard UI displaying live motor price cards and charts",
-        "depends_on": ["agent_backend"]
-      }
-    ]
-  }
-
-- "Create a txt file and write an essay about cow in it":
-  {
-    "task_archetype": "content",
-    "is_multi_agent": true,
-    "requires_testing": false,
-    "requires_review": false,
-    "plan_summary": "Content creation workflow: Research Specialist gathers facts on cows, then Content Writer drafts comprehensive formatted essay into target text file.",
-    "subagents": [
-      {
-        "id": "agent_research",
-        "name": "Research & Knowledge Specialist",
-        "role": "research_specialist",
-        "goal": "Gather historical, agricultural, and cultural facts about cows and outline essay structure",
-        "depends_on": []
-      },
-      {
-        "id": "agent_writer",
-        "name": "Content Writer Specialist",
-        "role": "writer_specialist",
-        "goal": "Draft full 400+ word essay and format directly into requested text file",
-        "depends_on": ["agent_research"]
-      }
-    ]
-  }
-
-- "Fix divide by zero in calc.py":
-  {
-    "task_archetype": "bugfix",
-    "is_multi_agent": false,
-    "requires_testing": true,
-    "requires_review": true,
-    "plan_summary": "Targeted bug fix in calc.py with automated unit test verification.",
-    "subagents": [
-      {
-        "id": "agent_code",
-        "name": "Code Implementation Specialist",
-        "role": "code_specialist",
-        "goal": "Fix divide by zero bug in calc.py and add zero divisor validation",
-        "depends_on": []
-      }
-    ]
-  }
 """
 
 
@@ -169,10 +94,50 @@ def detect_heuristic_archetype(task_desc: str) -> Tuple[str, bool, bool, bool, s
             ],
         )
 
-    # 2. Content / Essay / Docs
+    # 2. Scaffolding / Project Initialization (React, Vite, Next, FastAPI, boilerplate, etc.)
+    is_scaffold = any(
+        k in t for k in [
+            "npm create", "create-react-app", "create react", "vite", "scaffold",
+            "bootstrap project", "init project", "initialize project", "new project",
+            "boilerplate", "setup react", "setup vite", "setup fastapi", "starter template",
+            "react base", "base of react", "react app", "fastapi app"
+        ]
+    )
+    if is_scaffold:
+        return (
+            "scaffold_project",
+            True,
+            True,
+            True,
+            f"Project Scaffolding Fleet: Scaffold project structure, build configs, and implement component base for: {task_desc}",
+            [
+                {
+                    "id": "agent_scaffold",
+                    "name": "Project Scaffolder Specialist",
+                    "role": "scaffold_specialist",
+                    "goal": f"Scaffold project structure, build configs, package.json, and boilerplate entry files for: {task_desc}",
+                    "depends_on": [],
+                    "status": "pending",
+                    "output": None,
+                    "artifacts": {},
+                },
+                {
+                    "id": "agent_components",
+                    "name": "Component & App Specialist",
+                    "role": "component_specialist",
+                    "goal": f"Implement interactive components, styling, and application logic on top of the scaffold for: {task_desc}",
+                    "depends_on": ["agent_scaffold"],
+                    "status": "pending",
+                    "output": None,
+                    "artifacts": {},
+                },
+            ],
+        )
+
+    # 3. Content / Essay / Docs
     is_content = (
         bool(re.search(r"\b(essay|poem|story|article|blog|txt\b|markdown|readme|write\s+about|documentation|notes)\b", t))
-        and not any(code_kw in t for code_kw in ["pytest", "def ", "class ", "api", "endpoint", "flask", "fastapi"])
+        and not any(code_kw in t for code_kw in ["pytest", "def ", "class ", "api", "endpoint", "flask", "fastapi", "npm", "react", "html"])
     )
     if is_content:
         return (
@@ -205,7 +170,7 @@ def detect_heuristic_archetype(task_desc: str) -> Tuple[str, bool, bool, bool, s
             ],
         )
 
-    # 3. Media Showcase with Dynamic Visual Assets
+    # 4. Media Showcase with Dynamic Visual Assets
     is_media_showcase = any(k in t for k in ["image", "photo", "picture", "asset", "logo", "illustration"])
     if is_media_showcase:
         return (
@@ -238,12 +203,20 @@ def detect_heuristic_archetype(task_desc: str) -> Tuple[str, bool, bool, bool, s
             ],
         )
 
-    # 4. Full-Stack Live Stream / Motor Pricing Dashboard / Multi-Tier
+    # 5. Full-Stack / Web Apps / Multi-Component Software
+    words = re.findall(r"\w+", t)
     is_fullstack = any(
         k in t for k in [
             "dashboard", "live price", "ai agent who", "fetch", "motor", "telemetry",
             "frontend and backend", "fullstack", "full-stack", "price of", "stream",
+            "web app", "webapp", "crud", "todo app", "weather app", "e-commerce", "ecommerce",
+            "database and ui", "api and ui", "backend and frontend", "chat app", "calculator",
+            "application", "portal", "system"
         ]
+    ) or (
+        # Broad feature request with > 8 words that isn't a simple single-file tweak
+        len(words) >= 8 and any(v in t for v in ["build", "create", "make", "implement", "develop", "generate"])
+        and not any(s in t for s in ["typo", "single line", "fix typo", "rename", "comment"])
     )
     if is_fullstack:
         return (
@@ -257,7 +230,7 @@ def detect_heuristic_archetype(task_desc: str) -> Tuple[str, bool, bool, bool, s
                     "id": "agent_data",
                     "name": "Live Price & Data Specialist",
                     "role": "data_specialist",
-                    "goal": f"Build data poller, API fetcher, or mock live pricing feed for: {task_desc}",
+                    "goal": f"Build data poller, API fetcher, models, or mock data feed for: {task_desc}",
                     "depends_on": [],
                     "status": "pending",
                     "output": None,
@@ -277,7 +250,7 @@ def detect_heuristic_archetype(task_desc: str) -> Tuple[str, bool, bool, bool, s
                     "id": "agent_frontend",
                     "name": "Dashboard UI Specialist",
                     "role": "frontend_specialist",
-                    "goal": f"Construct responsive live UI dashboard for: {task_desc}",
+                    "goal": f"Construct responsive UI dashboard and presentation layer for: {task_desc}",
                     "depends_on": ["agent_backend"],
                     "status": "pending",
                     "output": None,
@@ -286,7 +259,7 @@ def detect_heuristic_archetype(task_desc: str) -> Tuple[str, bool, bool, bool, s
             ],
         )
 
-    # 4. Standard Bugfix / Code Patch
+    # 6. Standard Targeted Bugfix / Code Patch (Single file / precise fix)
     return (
         "bugfix",
         False,

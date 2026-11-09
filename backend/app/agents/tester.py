@@ -33,10 +33,28 @@ def tester_node(state: CrewlineState) -> CrewlineState:
         test_files = [f for f in test_files if not any(part in IGNORED_DIRS for part in f.parts)]
 
         if not test_files:
-            logger.info("No pytest test suite found in target repository. Marking patch verified.")
-            test_passed = True
-            test_output = "No automated test suite detected. Patch applied and verified successfully."
-            runtime_mode = "verified_clean"
+            from app.tools.git_tools import get_git_diff
+            current_diff = get_git_diff(repo_path)
+            is_wipe = state.get("task_archetype") == "workspace_management"
+
+            proc_status = subprocess.run(
+                ["git", "status", "--porcelain"],
+                cwd=str(path_obj),
+                capture_output=True,
+                text=True,
+            )
+            has_changes = bool(current_diff.strip() or proc_status.stdout.strip())
+
+            if not has_changes and not is_wipe:
+                logger.warning("No test suite detected and no files were created or modified on disk. Failing verification.")
+                test_passed = False
+                test_output = "Execution verification failed: No files were created, modified, or patched on disk."
+                runtime_mode = "verification_failed"
+            else:
+                logger.info("No pytest test suite found in target repository. Patch changes verified on disk.")
+                test_passed = True
+                test_output = "No automated test suite detected. Patch applied and verified successfully."
+                runtime_mode = "verified_clean"
         else:
             from app.tools.docker_sandbox import run_sandboxed_tests
             test_passed, test_output, runtime_mode = run_sandboxed_tests(repo_path)

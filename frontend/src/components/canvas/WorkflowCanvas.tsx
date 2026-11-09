@@ -840,7 +840,7 @@ export function WorkflowCanvas({
               <div
                 key={frame.id}
                 className={`absolute rounded-2xl border border-dashed ${frame.palette.border} ${frame.palette.bg} transition-all duration-300 ${
-                  isMenuOpen ? "z-30 shadow-sm" : "z-0"
+                  isMenuOpen ? "shadow-sm" : ""
                 } ${
                   isPruning ? "opacity-0 scale-95 pointer-events-none" : "opacity-100 scale-100"
                 }`}
@@ -849,6 +849,7 @@ export function WorkflowCanvas({
                   top: `${frame.y}px`,
                   width: `${frame.width}px`,
                   height: `${frame.height}px`,
+                  zIndex: isMenuOpen ? 50 : 0,
                 }}
               >
                 {/* Subtle Section Header Tag (Clean n8n style) */}
@@ -864,7 +865,7 @@ export function WorkflowCanvas({
                 </div>
 
                 {/* Vertical Three-Dot Action Button on Top-Right */}
-                <div className="absolute top-3 right-4 pointer-events-auto z-40">
+                <div className="absolute top-3 right-4 pointer-events-auto z-50">
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
@@ -880,7 +881,7 @@ export function WorkflowCanvas({
                   {openMenuTurnId === frame.id && (
                     <div
                       onClick={(e) => e.stopPropagation()}
-                      className="absolute right-0 mt-1.5 w-44 bg-white rounded-xl shadow-2xl border border-slate-200 py-1 z-50 animate-in fade-in zoom-in-95 duration-100 ring-1 ring-black/5"
+                      className="absolute right-0 mt-1.5 w-48 bg-white rounded-xl shadow-2xl border border-slate-200 py-1.5 z-50 animate-in fade-in zoom-in-95 duration-100 ring-1 ring-black/10"
                     >
                       <button
                         onClick={() => {
@@ -913,7 +914,7 @@ export function WorkflowCanvas({
                   position: "absolute",
                   left: `${pos.x}px`,
                   top: `${pos.y}px`,
-                  zIndex: 10,
+                  zIndex: 5,
                 }}
                 className={isPruning ? "transition-all duration-300 opacity-0 scale-90 pointer-events-none" : "transition-all duration-300"}
               >

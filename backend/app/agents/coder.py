@@ -197,7 +197,21 @@ def coder_node(state: CrewlineState) -> CrewlineState:
             logger.error(f"Gemini LLM invocation failed: {e}")
             patch_error = f"LLM error: {str(e)}"
 
-    if is_delete_all_request(task_desc):
+    is_scaffold = any(k in task_desc.lower() for k in [
+        "npm create", "create react", "vite app", "create app", "scaffold", "new react", "next app", "fastapi app", "bootstrap", "create a base"
+    ])
+
+    if is_scaffold:
+        from app.tools.project_scaffolder import scaffold_project
+        scaffold_ok, scaffold_msg, created_files = scaffold_project(repo_path, task_desc)
+        if scaffold_ok and created_files:
+            patch_applied = True
+            patch_error = None
+            diff_patch = f"# Project Scaffolding Completed ({len(created_files)} files created):\n" + "\n".join(f"# + {f}" for f in created_files)
+        else:
+            patch_applied = False
+            patch_error = scaffold_msg
+    elif is_delete_all_request(task_desc):
         # For complete repository wipes, do NOT execute destructive wipe before approval!
         diff_patch = (
             "# Repository Wipe Requested: All non-git files and folders will be removed upon human approval.\n"

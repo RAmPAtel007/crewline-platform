@@ -1166,6 +1166,22 @@ def subagent_dispatcher_node(state: CrewlineState) -> CrewlineState:
             diff = _execute_frontend_specialist(sa, state, shared_artifacts)
             diff_patches.append(diff)
             patch_applied = True
+        elif sa_role in ("scaffold_specialist", "template_specialist"):
+            from app.tools.project_scaffolder import scaffold_project
+            ok, msg, created = scaffold_project(state["repo_path"], state["task_description"])
+            sa["status"] = "completed" if ok else "failed"
+            sa["output"] = msg
+            sa["artifacts"] = {"created_files": created}
+            shared_artifacts["scaffold"] = {"created_files": created}
+            diff_patches.append(f"# Scaffolded {len(created)} project files:\n" + "\n".join(f"# - {f}" for f in created))
+            patch_applied = ok
+        elif sa_role == "component_specialist":
+            state = coder_node(state)
+            if state.get("current_diff"):
+                diff_patches.append(state.get("current_diff"))
+            patch_applied = state.get("steps", [{}])[-1].get("details", {}).get("patch_applied", True)
+            sa["status"] = "completed"
+            sa["output"] = "Implemented custom application components."
         elif sa_role == "code_specialist":
             state = coder_node(state)
             if state.get("current_diff"):

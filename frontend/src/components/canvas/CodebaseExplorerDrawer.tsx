@@ -268,11 +268,10 @@ export function CodebaseExplorerDrawer({
       <div
         key={fullPath}
         onClick={() => node.rel_path && loadFileSnippet(node.rel_path)}
-        className={`flex items-center gap-2 py-1 px-2 rounded-lg cursor-pointer text-xs transition-colors group ${
-          selectedFilePath === node.rel_path
+        className={`flex items-center gap-2 py-1 px-2 rounded-lg cursor-pointer text-xs transition-colors group ${selectedFilePath === node.rel_path
             ? "bg-blue-50 text-blue-700 font-medium border border-blue-200/80"
             : "hover:bg-slate-100 text-slate-600"
-        }`}
+          }`}
       >
         <FileCode className="w-3.5 h-3.5 text-blue-500 shrink-0" />
         <span className="truncate">{name}</span>
@@ -335,11 +334,10 @@ export function CodebaseExplorerDrawer({
         <div className="px-6 border-b border-slate-200 flex items-center gap-2 bg-white text-xs shrink-0">
           <button
             onClick={() => setActiveTab("tree")}
-            className={`py-2.5 px-3 font-semibold border-b-2 flex items-center gap-1.5 transition-colors cursor-pointer ${
-              activeTab === "tree"
+            className={`py-2.5 px-3 font-semibold border-b-2 flex items-center gap-1.5 transition-colors cursor-pointer ${activeTab === "tree"
                 ? "border-blue-600 text-blue-600"
                 : "border-transparent text-slate-500 hover:text-slate-800"
-            }`}
+              }`}
           >
             <FolderTree className="w-3.5 h-3.5" />
             <span>File Tree</span>
@@ -347,11 +345,10 @@ export function CodebaseExplorerDrawer({
 
           <button
             onClick={() => setActiveTab("symbols")}
-            className={`py-2.5 px-3 font-semibold border-b-2 flex items-center gap-1.5 transition-colors cursor-pointer ${
-              activeTab === "symbols"
+            className={`py-2.5 px-3 font-semibold border-b-2 flex items-center gap-1.5 transition-colors cursor-pointer ${activeTab === "symbols"
                 ? "border-blue-600 text-blue-600"
                 : "border-transparent text-slate-500 hover:text-slate-800"
-            }`}
+              }`}
           >
             <Code2 className="w-3.5 h-3.5" />
             <span>AST Symbols</span>
@@ -362,11 +359,10 @@ export function CodebaseExplorerDrawer({
 
           <button
             onClick={() => setActiveTab("search")}
-            className={`py-2.5 px-3 font-semibold border-b-2 flex items-center gap-1.5 transition-colors cursor-pointer ${
-              activeTab === "search"
+            className={`py-2.5 px-3 font-semibold border-b-2 flex items-center gap-1.5 transition-colors cursor-pointer ${activeTab === "search"
                 ? "border-blue-600 text-blue-600"
                 : "border-transparent text-slate-500 hover:text-slate-800"
-            }`}
+              }`}
           >
             <Search className="w-3.5 h-3.5" />
             <span>Grep Search</span>
@@ -374,11 +370,10 @@ export function CodebaseExplorerDrawer({
 
           <button
             onClick={() => setActiveTab("viewer")}
-            className={`py-2.5 px-3 font-semibold border-b-2 flex items-center gap-1.5 transition-colors cursor-pointer ml-auto ${
-              activeTab === "viewer"
+            className={`py-2.5 px-3 font-semibold border-b-2 flex items-center gap-1.5 transition-colors cursor-pointer ml-auto ${activeTab === "viewer"
                 ? "border-blue-600 text-blue-600"
                 : "border-transparent text-slate-500 hover:text-slate-800"
-            }`}
+              }`}
           >
             <Eye className="w-3.5 h-3.5" />
             <span>Viewer</span>
@@ -487,13 +482,12 @@ export function CodebaseExplorerDrawer({
                       <div className="flex items-center justify-between gap-2 mb-1">
                         <div className="flex items-center gap-2">
                           <span
-                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded capitalize ${
-                              sym.kind === "class"
+                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded capitalize ${sym.kind === "class"
                                 ? "bg-purple-100 text-purple-800"
                                 : sym.kind === "function"
-                                ? "bg-blue-100 text-blue-800"
-                                : "bg-emerald-100 text-emerald-800"
-                            }`}
+                                  ? "bg-blue-100 text-blue-800"
+                                  : "bg-emerald-100 text-emerald-800"
+                              }`}
                           >
                             {sym.kind}
                           </span>
