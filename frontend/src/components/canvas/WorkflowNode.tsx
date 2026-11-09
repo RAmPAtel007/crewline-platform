@@ -142,7 +142,7 @@ export function WorkflowNode({ node, isSelected, onSelect, style }: WorkflowNode
     <div
       onClick={() => onSelect(node.id)}
       style={style}
-      className={`relative w-[280px] bg-white rounded-2xl border ${borderClass} ${shadowClass} transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md cursor-pointer select-none group text-left animate-node-pop`}
+      className={`relative w-[280px] bg-white/90 backdrop-blur-md rounded-2xl border ${borderClass} ${shadowClass} transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md cursor-pointer select-none group text-left animate-node-pop`}
     >
       {/* Top Input Port (Handle) */}
       <div className="absolute -top-2 left-1/2 -translate-x-1/2 w-4 h-4 rounded-full bg-white border-2 border-slate-300 group-hover:border-blue-500 flex items-center justify-center transition-colors">

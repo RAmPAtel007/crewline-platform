@@ -783,6 +783,8 @@ export function WorkflowCanvas({
     }
   };
 
+  const activeMenuFrame = turnFrames.find((f) => f.id === openMenuTurnId);
+
   return (
     <div
       onClick={() => setOpenMenuTurnId(null)}
@@ -835,21 +837,26 @@ export function WorkflowCanvas({
           {/* Subtle Turn Section Frames (Rendered ONLY after turn completes, with n8n colors) */}
           {turnFrames.map((frame) => {
             const isPruning = pruningTurnNumbers.includes(frame.turnNumber);
-            const isMenuOpen = openMenuTurnId === frame.id;
+            const isFrameMenuOpen = openMenuTurnId === frame.id;
+            const isFrameRevertTarget = revertModalTarget && frame.turnNumber >= revertModalTarget.turnNumber;
+            const isFrameTranslucent = isFrameMenuOpen || isFrameRevertTarget;
+
             return (
               <div
                 key={frame.id}
-                className={`absolute rounded-2xl border border-dashed ${frame.palette.border} ${frame.palette.bg} transition-all duration-300 ${
-                  isMenuOpen ? "shadow-sm" : ""
-                } ${
-                  isPruning ? "opacity-0 scale-95 pointer-events-none" : "opacity-100 scale-100"
+                className={`absolute rounded-2xl border border-dashed ${frame.palette.border} ${frame.palette.bg} transition-all duration-200 ${
+                  isPruning
+                    ? "opacity-0 scale-95 pointer-events-none"
+                    : isFrameTranslucent
+                    ? "opacity-40"
+                    : "opacity-100 scale-100"
                 }`}
                 style={{
                   left: `${frame.x}px`,
                   top: `${frame.y}px`,
                   width: `${frame.width}px`,
                   height: `${frame.height}px`,
-                  zIndex: isMenuOpen ? 50 : 0,
+                  zIndex: 0,
                 }}
               >
                 {/* Subtle Section Header Tag (Clean n8n style) */}
@@ -865,7 +872,7 @@ export function WorkflowCanvas({
                 </div>
 
                 {/* Vertical Three-Dot Action Button on Top-Right */}
-                <div className="absolute top-3 right-4 pointer-events-auto z-50">
+                <div className="absolute top-3 right-4 pointer-events-auto">
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
@@ -876,25 +883,6 @@ export function WorkflowCanvas({
                   >
                     <MoreVertical className="w-3.5 h-3.5" />
                   </button>
-
-                  {/* Dropdown Menu (Strictly elevated in front with z-50 and shadow-2xl) */}
-                  {openMenuTurnId === frame.id && (
-                    <div
-                      onClick={(e) => e.stopPropagation()}
-                      className="absolute right-0 mt-1.5 w-48 bg-white rounded-xl shadow-2xl border border-slate-200 py-1.5 z-50 animate-in fade-in zoom-in-95 duration-100 ring-1 ring-black/10"
-                    >
-                      <button
-                        onClick={() => {
-                          setOpenMenuTurnId(null);
-                          setRevertModalTarget(frame);
-                        }}
-                        className="w-full px-3 py-2 text-left flex items-center gap-2 hover:bg-amber-50 text-slate-700 hover:text-amber-900 text-xs font-semibold transition-colors cursor-pointer"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5 text-amber-600" />
-                        <span>Revert Changes</span>
-                      </button>
-                    </div>
-                  )}
                 </div>
               </div>
             );
@@ -907,6 +895,10 @@ export function WorkflowCanvas({
           {nodes.map((node) => {
             const pos = node.position || { x: 0, y: 0 };
             const isPruning = node.turnNumber !== undefined && pruningTurnNumbers.includes(node.turnNumber);
+            const isTaskMenuOpen = activeMenuFrame && node.turnNumber === activeMenuFrame.turnNumber;
+            const isTaskRevertTarget = revertModalTarget && node.turnNumber !== undefined && node.turnNumber >= revertModalTarget.turnNumber;
+            const isTranslucent = isTaskMenuOpen || isTaskRevertTarget;
+
             return (
               <div
                 key={node.id}
@@ -914,9 +906,15 @@ export function WorkflowCanvas({
                   position: "absolute",
                   left: `${pos.x}px`,
                   top: `${pos.y}px`,
-                  zIndex: 5,
+                  zIndex: isTranslucent ? 4 : 5,
                 }}
-                className={isPruning ? "transition-all duration-300 opacity-0 scale-90 pointer-events-none" : "transition-all duration-300"}
+                className={`transition-all duration-200 ${
+                  isPruning
+                    ? "opacity-0 scale-90 pointer-events-none"
+                    : isTranslucent
+                    ? "opacity-35 filter contrast-90 scale-[0.99]"
+                    : "opacity-100 scale-100"
+                }`}
               >
                 <WorkflowNode
                   node={node}
@@ -926,6 +924,31 @@ export function WorkflowCanvas({
               </div>
             );
           })}
+
+          {/* Dedicated Overlay Popover: Rendered strictly AFTER nodes in DOM for instant front-z-index & crisp visuals */}
+          {activeMenuFrame && (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                position: "absolute",
+                top: `${activeMenuFrame.y + 46}px`,
+                left: `${activeMenuFrame.x + activeMenuFrame.width - 208}px`,
+                zIndex: 100,
+              }}
+              className="w-48 bg-white rounded-xl shadow-2xl border border-slate-200 py-1.5 ring-1 ring-black/10 select-none"
+            >
+              <button
+                onClick={() => {
+                  setOpenMenuTurnId(null);
+                  setRevertModalTarget(activeMenuFrame);
+                }}
+                className="w-full px-3 py-2 text-left flex items-center gap-2 hover:bg-amber-50 text-slate-700 hover:text-amber-900 text-xs font-semibold transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5 text-amber-600" />
+                <span>Revert Changes</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
