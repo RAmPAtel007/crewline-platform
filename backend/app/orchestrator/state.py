@@ -34,3 +34,4 @@ class CrewlineState(TypedDict):
     task_archetype: Optional[str]  # "content" | "software_fullstack" | "bugfix" | "workspace_management"
     requires_testing: Optional[bool]
     requires_review: Optional[bool]
+    task_streams: Optional[List[Dict[str, Any]]]

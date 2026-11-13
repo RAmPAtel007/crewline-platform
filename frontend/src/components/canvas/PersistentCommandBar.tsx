@@ -162,11 +162,10 @@ export function PersistentCommandBar({
                 <button
                   type="button"
                   onClick={onStop}
-                  className="h-8 px-3 rounded-xl bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white flex items-center gap-1.5 shadow-sm transition-all cursor-pointer text-xs font-semibold animate-pulse"
-                  title="Stop Execution (Halt task & cancel run)"
+                  className="w-8 h-8 rounded-xl bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white flex items-center justify-center shadow-sm transition-all cursor-pointer"
+                  title="Stop Execution"
                 >
                   <Square className="w-3.5 h-3.5 fill-current" />
-                  <span>Stop</span>
                 </button>
               ) : (
                 <button

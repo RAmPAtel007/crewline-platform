@@ -76,3 +76,4 @@ def test_api_stop_task_endpoint():
     assert data["status"] == "CANCELLED"
     assert data["success"] is True
     assert TASKS_DB[task_id].status == "CANCELLED"
+

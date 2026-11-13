@@ -62,6 +62,7 @@ class ConvexService:
         total_cost: Optional[float] = None,
         total_tokens: Optional[int] = None,
         commit_sha: Optional[str] = None,
+        task_streams: Optional[List[Dict[str, Any]]] = None,
         completed_at: Optional[str] = None,
     ) -> bool:
         if not self.is_configured() or not run_id:
@@ -82,6 +83,8 @@ class ConvexService:
                 payload["totalTokens"] = total_tokens
             if commit_sha is not None:
                 payload["commitSha"] = commit_sha
+            if task_streams is not None:
+                payload["taskStreams"] = task_streams
             if completed_at is not None:
                 payload["completedAt"] = completed_at
 

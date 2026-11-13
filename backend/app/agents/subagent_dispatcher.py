@@ -1123,6 +1123,9 @@ def subagent_dispatcher_node(state: CrewlineState) -> CrewlineState:
         sa_id = sa["id"]
         sa_name = sa["name"]
         sa_role = sa["role"]
+        sa_stream_id = sa.get("stream_id")
+        sa_stream_title = sa.get("stream_title")
+        sa_depth = sa.get("depth", 1)
         sa["status"] = "running"
 
         step_num = len(steps) + 1
@@ -1133,13 +1136,17 @@ def subagent_dispatcher_node(state: CrewlineState) -> CrewlineState:
             convex_service.add_step(
                 run_id=convex_run_id,
                 step_number=step_num,
-                node_name=f"subagent:{sa_role}",
+                node_name=f"subagent:{sa_id}",
                 status="running",
                 details={
                     "subagent_id": sa_id,
                     "name": sa_name,
                     "role": sa_role,
                     "goal": sa["goal"],
+                    "stream_id": sa_stream_id,
+                    "stream_title": sa_stream_title,
+                    "depth": sa_depth,
+                    "depends_on": sa.get("depends_on", []),
                     "status": "running"
                 },
                 timestamp=t_start
@@ -1214,17 +1221,21 @@ def subagent_dispatcher_node(state: CrewlineState) -> CrewlineState:
         t_done = datetime.now(timezone.utc).isoformat()
         subagent_record = {
             "step_number": step_num,
-            "node": f"subagent:{sa_role}",
+            "node": f"subagent:{sa_id}",
             "status": "completed",
             "details": {
                 "subagent_id": sa_id,
                 "name": sa_name,
                 "role": sa_role,
                 "goal": sa["goal"],
+                "stream_id": sa_stream_id,
+                "stream_title": sa_stream_title,
+                "depth": sa_depth,
+                "depends_on": sa.get("depends_on", []),
                 "status": "completed",
                 "artifacts": sa.get("artifacts"),
                 "output": sa.get("output"),
-                "handed_off_to": "peer_agent"
+                "handed_off_to": "fleet_convergence"
             },
             "timestamp": t_done
         }
@@ -1235,11 +1246,52 @@ def subagent_dispatcher_node(state: CrewlineState) -> CrewlineState:
             convex_service.add_step(
                 run_id=convex_run_id,
                 step_number=step_num,
-                node_name=f"subagent:{sa_role}",
+                node_name=f"subagent:{sa_id}",
                 status="completed",
                 details=subagent_record["details"],
                 timestamp=t_done
             )
+
+    # If stopped by user, return immediately
+    if state.get("status") == "CANCELLED":
+        return state
+
+    # Fleet Convergence Join Node: Unify parallel streams
+    task_streams = state.get("task_streams", [])
+    conv_step_num = len(steps) + 1
+    conv_timestamp = datetime.now(timezone.utc).isoformat()
+    stream_count = len(task_streams) if task_streams else 1
+    convergence_record = {
+        "step_number": conv_step_num,
+        "node": "fleet_convergence",
+        "status": "completed" if patch_applied else "failed",
+        "details": {
+            "title": "Fleet Convergence Join",
+            "total_streams": stream_count,
+            "total_subagents": len(subagents),
+            "convergence_summary": f"Converged {stream_count} independent task streams ({len(subagents)} total sub-agents) into unified codebase state.",
+            "streams": [
+                {
+                    "stream_id": st.get("stream_id"),
+                    "stream_title": st.get("stream_title"),
+                    "node_count": len(st.get("nodes", []))
+                }
+                for st in task_streams
+            ] if task_streams else [],
+        },
+        "timestamp": conv_timestamp
+    }
+    steps.append(convergence_record)
+
+    if convex_run_id:
+        convex_service.add_step(
+            run_id=convex_run_id,
+            step_number=conv_step_num,
+            node_name="fleet_convergence",
+            status="completed" if patch_applied else "failed",
+            details=convergence_record["details"],
+            timestamp=conv_timestamp
+        )
 
     # Final combined updates
     synthesized_diff = "\n\n".join(diff_patches)

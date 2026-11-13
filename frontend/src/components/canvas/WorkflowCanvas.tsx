@@ -171,8 +171,19 @@ export function WorkflowCanvas({
       const supervisorStep = turnSteps.find(
         (s) => s.nodeName === "supervisor" || s.nodeName === "planner"
       );
+      const rawStreams = (r as any).taskStreams || supervisorStep?.details?.task_streams;
+      let streamCount = 0;
+      if (Array.isArray(rawStreams) && rawStreams.length > 0) {
+        streamCount = rawStreams.length;
+      } else if (supervisorStep?.details?.subagents?.some((s: any) => s.stream_id)) {
+        const sIds = new Set(supervisorStep.details.subagents.map((s: any) => s.stream_id).filter(Boolean));
+        streamCount = sIds.size;
+      }
+
       let subCount = 0;
-      if (supervisorStep?.details?.subagents?.length) {
+      if (streamCount > 0) {
+        subCount = streamCount;
+      } else if (supervisorStep?.details?.subagents?.length) {
         subCount = supervisorStep.details.subagents.length;
       } else {
         subCount = turnSteps.filter((s) => s.nodeName.startsWith("subagent:")).length;
@@ -390,10 +401,159 @@ export function WorkflowCanvas({
         currentY += 140;
 
         // -----------------------------------------------------------
-        // SUB-AGENTS (Dynamically branch below supervisor)
+        // SUB-AGENTS & HIERARCHICAL MULTI-DEPTH TASK STREAMS
         // -----------------------------------------------------------
         const subagentNodeIds: string[] = [];
-        if (subagentsList.length > 0) {
+
+        // Detect if we have hierarchical streams
+        const rawRunStreams = (r as any).taskStreams || supervisorStep?.details?.task_streams;
+        let taskStreams: Array<{ stream_id: string; stream_title: string; nodes: any[] }> = [];
+
+        if (Array.isArray(rawRunStreams) && rawRunStreams.length > 0) {
+          taskStreams = rawRunStreams;
+        } else if (subagentsList.some((s) => s.stream_id)) {
+          const streamMap = new Map<string, { stream_id: string; stream_title: string; nodes: any[] }>();
+          subagentsList.forEach((sa) => {
+            const sId = sa.stream_id || "stream_core";
+            const sTitle = sa.stream_title || sId.replace("stream_", "").replace(/_/g, " ").replace(/\b\w/g, (c: string) => c.toUpperCase());
+            if (!streamMap.has(sId)) {
+              streamMap.set(sId, { stream_id: sId, stream_title: sTitle, nodes: [] });
+            }
+            streamMap.get(sId)!.nodes.push(sa);
+          });
+          taskStreams = Array.from(streamMap.values());
+        }
+
+        const STREAM_COLORS: Array<CanvasNodeData["colorScheme"]> = ["indigo", "amber", "blue", "purple", "cyan"];
+
+        if (taskStreams.length > 0) {
+          const numStreams = taskStreams.length;
+          const streamSpacing = SUB_SPACING;
+          const totalStreamsWidth = (numStreams - 1) * streamSpacing;
+          const streamsStartX = turnCenterX - totalStreamsWidth / 2;
+          const DEPTH_ROW_HEIGHT = 140;
+
+          let maxStreamDepth = 1;
+          const terminalNodeIds: string[] = [];
+
+          taskStreams.forEach((st, streamIdx) => {
+            const streamX = streamsStartX + streamIdx * streamSpacing;
+            const streamColor = STREAM_COLORS[streamIdx % STREAM_COLORS.length];
+            const sortedNodes = [...st.nodes].sort((a, b) => (a.depth || 1) - (b.depth || 1));
+
+            sortedNodes.forEach((sa, nodeIdx) => {
+              const nodeDepth = sa.depth || (nodeIdx + 1);
+              if (nodeDepth > maxStreamDepth) maxStreamDepth = nodeDepth;
+              const nodeY = currentY + (nodeDepth - 1) * DEPTH_ROW_HEIGHT;
+
+              const subStep =
+                stepMap.get(`subagent:${sa.id}`) ||
+                stepMap.get(`subagent:${sa.role}`) ||
+                stepMap.get(sa.id) ||
+                stepMap.get(sa.role);
+
+              let saStatus: CanvasNodeData["status"] = "idle";
+              if (subStep?.status === "completed" || Boolean(coderStep)) {
+                saStatus = "completed";
+              } else if (subStep?.status === "running") {
+                saStatus = "running";
+              } else if (isDone && isCurrentRunActive && !coderStep && (streamIdx === 0 && nodeIdx === 0 || !subagentsList.some(s => stepMap.get(`subagent:${s.id}`)?.status === "running"))) {
+                saStatus = "running";
+              }
+
+              const saNode: CanvasNodeData = {
+                id: `run_${r._id}_subagent_${sa.id}`,
+                type: "subagent",
+                title: sa.name || `Sub-Agent: ${sa.id}`,
+                subtitle: sa.role ? `${sa.role.replace(/_/g, " ")} (D${nodeDepth})` : `Specialist (D${nodeDepth})`,
+                status: saStatus,
+                iconName: "Bot",
+                colorScheme: streamColor,
+                runId: r._id,
+                turnNumber,
+                subagentId: sa.id,
+                subagentRole: sa.role,
+                details: { ...sa, ...(subStep?.details || {}) },
+                position: { x: streamX, y: nodeY },
+              };
+
+              nodeList.push(saNode);
+              rects[saNode.id] = { x: streamX, y: nodeY, width: NODE_WIDTH, height: NODE_HEIGHT };
+              subagentNodeIds.push(saNode.id);
+
+              // Connect from parent:
+              // Root of stream connects to Lead Supervisor
+              if (nodeIdx === 0) {
+                connList.push({
+                  fromId: supervisorNode.id,
+                  toId: saNode.id,
+                  isActive: saStatus === "running",
+                  isCompleted: saStatus === "completed",
+                });
+              } else {
+                // Connect from preceding node in the same stream
+                const prevNode = sortedNodes[nodeIdx - 1];
+                const prevNodeId = `run_${r._id}_subagent_${prevNode.id}`;
+                connList.push({
+                  fromId: prevNodeId,
+                  toId: saNode.id,
+                  isActive: saStatus === "running",
+                  isCompleted: saStatus === "completed",
+                });
+              }
+
+              // If leaf node of stream, mark as terminal for Fleet Convergence
+              if (nodeIdx === sortedNodes.length - 1) {
+                terminalNodeIds.push(saNode.id);
+              }
+            });
+          });
+
+          // Fleet Convergence Join Node
+          const convergenceY = currentY + maxStreamDepth * DEPTH_ROW_HEIGHT;
+          const convStep = turnSteps.find((s) => s.nodeName === "fleet_convergence") || coderStep;
+          const isConvDone = Boolean(convStep) || Boolean(reviewerStep) || isSuccess;
+          const isConvRunning = !isConvDone && isCurrentRunActive && subagentNodeIds.length > 0;
+
+          const convergenceNode: CanvasNodeData = {
+            id: `run_${r._id}_convergence`,
+            type: "convergence",
+            title: "Fleet Convergence Join",
+            subtitle: `${taskStreams.length} Parallel Streams Unified`,
+            status: isConvDone ? "completed" : isConvRunning ? "running" : "idle",
+            iconName: "GitMerge",
+            colorScheme: "indigo",
+            runId: r._id,
+            turnNumber,
+            metrics: {
+              totalStreams: taskStreams.length,
+              subagentsCount: subagentsList.length,
+            },
+            details: convStep?.details || {
+              total_streams: taskStreams.length,
+              total_subagents: subagentsList.length,
+            },
+            position: { x: turnCenterX, y: convergenceY },
+          };
+
+          nodeList.push(convergenceNode);
+          rects[convergenceNode.id] = { x: turnCenterX, y: convergenceY, width: NODE_WIDTH, height: NODE_HEIGHT };
+
+          // Fan-in: Connect all terminal stream nodes to Fleet Convergence Join Node
+          terminalNodeIds.forEach((tId) => {
+            connList.push({
+              fromId: tId,
+              toId: convergenceNode.id,
+              isActive: isConvRunning,
+              isCompleted: isConvDone,
+            });
+          });
+
+          activeParentNodeIds = [convergenceNode.id];
+          lastNodeInTurn = convergenceNode.id;
+          currentY = convergenceY + 140;
+
+        } else if (subagentsList.length > 0) {
           const count = subagentsList.length;
           const subSpacing = SUB_SPACING;
           const totalSubWidth = (count - 1) * subSpacing;

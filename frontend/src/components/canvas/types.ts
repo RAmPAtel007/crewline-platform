@@ -2,7 +2,7 @@ export type NodeStatus = "idle" | "running" | "completed" | "waiting_approval" |
 
 export interface CanvasNodeData {
   id: string;
-  type: "prompt" | "indexer" | "supervisor" | "subagent" | "coder" | "reviewer" | "approval" | "tester" | "outcome";
+  type: "prompt" | "indexer" | "supervisor" | "subagent" | "coder" | "reviewer" | "approval" | "tester" | "outcome" | "convergence";
   title: string;
   subtitle: string;
   status: NodeStatus;
@@ -17,6 +17,7 @@ export interface CanvasNodeData {
     files?: number;
     symbols?: number;
     subagentsCount?: number;
+    totalStreams?: number;
     attempt?: number;
     patchApplied?: boolean;
     testsPassed?: boolean;

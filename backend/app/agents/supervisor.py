@@ -15,10 +15,11 @@ from app.config import settings
 logger = logging.getLogger("crewline.supervisor")
 
 SUPERVISOR_SYSTEM_PROMPT = """You are the Lead Autonomous Supervisor and Engineering Director inside the Crewline platform.
-Your task is to analyze user objectives and decompose non-trivial software engineering tasks into specialized collaborative sub-agent teams.
+Your task is to analyze user objectives and decompose non-trivial software engineering tasks into specialized collaborative sub-agent teams organized into hierarchical, multi-depth dynamic feature streams.
 
 DECOMPOSITION PRINCIPLES:
 1. "is_multi_agent": true for ANY task that involves:
+   - Composite tasks with multiple independent features (e.g. attendance + payroll + chat + admin).
    - Creating or scaffolding a new project, template, or application (React, Vite, Next.js, Node, FastAPI).
    - Building multi-tier apps (Frontend UI + Backend API + Data services).
    - Multi-file features, architectural refactoring, or media showcases.
@@ -33,11 +34,20 @@ DECOMPOSITION PRINCIPLES:
    - "component_specialist": Builds starter components, routes, and custom application code.
    - "frontend_specialist": Builds responsive web interfaces, dashboards, and client styling.
    - "backend_specialist": Builds REST API endpoints, routing, controllers, and services.
-   - "data_specialist": Builds data collectors, polling engines, or database models.
+   - "data_specialist": Builds data collectors, polling engines, GPS algorithms, or database models.
    - "asset_specialist": Finds and downloads high-resolution verified media and assets.
    - "research_specialist": Gathers domain knowledge, outlines, and structural facts.
    - "writer_specialist": Formats and drafts comprehensive documents into target text/markdown files.
    - "code_specialist": Direct unified git diff generation for targeted code fixes.
+
+4. HIERARCHICAL MULTI-DEPTH DYNAMIC TASK STREAMS:
+   - Decompose composite requests into parallel "task_streams" (feature columns).
+   - Each stream runs as an independent track with its own logical depth:
+     * Depth 1: Entry / foundation / data / research / scaffold.
+     * Depth 2: Intermediary logic / controllers / processing / draft.
+     * Depth 3: Polished integration / screen / check-in / presentation.
+   - Streams can have varying depths based on their specific complexity.
+   - All streams execute independently and will converge at a Fleet Convergence Join Node for unified verification.
 
 Return valid JSON with:
 {
@@ -45,18 +55,78 @@ Return valid JSON with:
   "is_multi_agent": boolean,
   "requires_testing": boolean,
   "requires_review": boolean,
-  "plan_summary": "Clear, detailed breakdown of how specialists will collaborate to achieve the goal",
+  "plan_summary": "Clear, detailed breakdown of how specialist streams will collaborate to achieve the goal",
+  "task_streams": [
+    {
+      "stream_id": "stream_unique_id",
+      "stream_title": "Human-readable Stream / Feature Title",
+      "nodes": [
+        {
+          "id": "agent_unique_id",
+          "name": "Human-readable Specialist Title",
+          "role": "scaffold_specialist | component_specialist | data_specialist | backend_specialist | frontend_specialist | asset_specialist | research_specialist | writer_specialist | code_specialist",
+          "goal": "Clear actionable instruction for what this sub-agent must produce",
+          "depth": 1,
+          "depends_on": []
+        }
+      ]
+    }
+  ],
   "subagents": [
     {
       "id": "agent_role_unique",
       "name": "Human-readable Specialist Title",
       "role": "scaffold_specialist | component_specialist | data_specialist | backend_specialist | frontend_specialist | asset_specialist | research_specialist | writer_specialist | code_specialist",
       "goal": "Clear actionable instruction for what this sub-agent must produce",
+      "stream_id": "stream_unique_id",
+      "stream_title": "Human-readable Stream / Feature Title",
+      "depth": 1,
       "depends_on": ["upstream_agent_id_if_any"]
     }
   ]
 }
 """
+
+
+def build_task_streams_from_subagents(subagents: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Groups subagents into ordered task streams by stream_id if defined, or constructs default streams."""
+    streams_map: Dict[str, Dict[str, Any]] = {}
+    default_stream_nodes: List[Dict[str, Any]] = []
+
+    for sa in subagents:
+        stream_id = sa.get("stream_id")
+        if stream_id:
+            if stream_id not in streams_map:
+                streams_map[stream_id] = {
+                    "stream_id": stream_id,
+                    "stream_title": sa.get("stream_title") or stream_id.replace("stream_", "").replace("_", " ").title(),
+                    "nodes": []
+                }
+            streams_map[stream_id]["nodes"].append(sa)
+        else:
+            default_stream_nodes.append(sa)
+
+    if streams_map:
+        res = list(streams_map.values())
+        if default_stream_nodes:
+            res.append({
+                "stream_id": "stream_core",
+                "stream_title": "Core Execution Track",
+                "nodes": default_stream_nodes
+            })
+        return res
+
+    # If no stream_ids were specified, group into a single stream with sequential depths
+    if default_stream_nodes:
+        for idx, sa in enumerate(default_stream_nodes):
+            sa["depth"] = idx + 1
+        return [{
+            "stream_id": "stream_main",
+            "stream_title": "Main Pipeline Stream",
+            "nodes": default_stream_nodes
+        }]
+
+    return []
 
 
 def detect_heuristic_archetype(task_desc: str) -> Tuple[str, bool, bool, bool, str, List[Dict[str, Any]]]:
@@ -66,7 +136,237 @@ def detect_heuristic_archetype(task_desc: str) -> Tuple[str, bool, bool, bool, s
     """
     t = task_desc.lower()
 
-    # 1. Workspace / Wipe / Folder Deletion
+    # 1. Composite Multi-Depth Dynamic Streams: Attendance + Payroll + Chat + Admin
+    is_attendance = bool(re.search(r"\b(attendence|attendance|geofenc|geofencing)\b", t))
+    is_payroll = bool(re.search(r"\b(pay\s*roll|payroll)\b", t))
+    is_chat = bool(re.search(r"\b(chat|messaging|communication)\b", t))
+    is_admin = bool(re.search(r"\b(admin|admin@gmail\.com|rbac)\b", t))
+
+    if (is_attendance and (is_payroll or is_chat or is_admin)) or (sum([is_attendance, is_payroll, is_chat, is_admin]) >= 2):
+        plan_msg = (
+            "Hierarchical Multi-Depth Feature DAG: Parallel independent streams for Attendance (GPS geofencing & camera), "
+            "HR Payroll management, office chat system, and Admin RBAC access control."
+        )
+        return (
+            "feature_engineering",
+            True,
+            True,
+            True,
+            plan_msg,
+            [
+                # Stream 1: Attendance & Geofencing (Depth 1 -> 2 -> 3)
+                {
+                    "id": "agent_attendance_geo",
+                    "name": "GPS Geofencing Specialist",
+                    "role": "data_specialist",
+                    "goal": "Implement GPS coordinates validator & Haversine formula calculation ensuring user is within 1km radius.",
+                    "stream_id": "stream_attendance",
+                    "stream_title": "Attendance & Geofencing Track",
+                    "depth": 1,
+                    "depends_on": [],
+                    "status": "pending",
+                    "output": None,
+                    "artifacts": {},
+                },
+                {
+                    "id": "agent_attendance_cam",
+                    "name": "Camera & Snapshot Specialist",
+                    "role": "frontend_specialist",
+                    "goal": "Build webcam video feed, user photo snapshot capture, and verification preview.",
+                    "stream_id": "stream_attendance",
+                    "stream_title": "Attendance & Geofencing Track",
+                    "depth": 2,
+                    "depends_on": ["agent_attendance_geo"],
+                    "status": "pending",
+                    "output": None,
+                    "artifacts": {},
+                },
+                {
+                    "id": "agent_attendance_ui",
+                    "name": "Attendance Check-In Specialist",
+                    "role": "component_specialist",
+                    "goal": "Wire attendance button, screen navigation, geofence check, and final check-in submission.",
+                    "stream_id": "stream_attendance",
+                    "stream_title": "Attendance & Geofencing Track",
+                    "depth": 3,
+                    "depends_on": ["agent_attendance_cam"],
+                    "status": "pending",
+                    "output": None,
+                    "artifacts": {},
+                },
+                # Stream 2: HR Payroll Portal (Depth 1 -> 2)
+                {
+                    "id": "agent_payroll_schema",
+                    "name": "Payroll Data Specialist",
+                    "role": "data_specialist",
+                    "goal": "Build payroll data schema, compensation records, and HR mutation endpoints.",
+                    "stream_id": "stream_payroll",
+                    "stream_title": "HR Payroll Management Track",
+                    "depth": 1,
+                    "depends_on": [],
+                    "status": "pending",
+                    "output": None,
+                    "artifacts": {},
+                },
+                {
+                    "id": "agent_payroll_ui",
+                    "name": "HR Payroll UI Specialist",
+                    "role": "frontend_specialist",
+                    "goal": "Build HR payroll dashboard button, editable salary table, and salary adjustment controls.",
+                    "stream_id": "stream_payroll",
+                    "stream_title": "HR Payroll Management Track",
+                    "depth": 2,
+                    "depends_on": ["agent_payroll_schema"],
+                    "status": "pending",
+                    "output": None,
+                    "artifacts": {},
+                },
+                # Stream 3: Office Chat System (Depth 1 -> 2)
+                {
+                    "id": "agent_chat_service",
+                    "name": "Realtime Messaging Specialist",
+                    "role": "backend_specialist",
+                    "goal": "Implement office messaging broker, conversation persistence, and user communication routes.",
+                    "stream_id": "stream_chat",
+                    "stream_title": "Office Communication Track",
+                    "depth": 1,
+                    "depends_on": [],
+                    "status": "pending",
+                    "output": None,
+                    "artifacts": {},
+                },
+                {
+                    "id": "agent_chat_ui",
+                    "name": "Chat Room UI Specialist",
+                    "role": "frontend_specialist",
+                    "goal": "Build responsive office chat drawer, messaging feed, and employee list.",
+                    "stream_id": "stream_chat",
+                    "stream_title": "Office Communication Track",
+                    "depth": 2,
+                    "depends_on": ["agent_chat_service"],
+                    "status": "pending",
+                    "output": None,
+                    "artifacts": {},
+                },
+                # Stream 4: Admin RBAC & User Management (Depth 1 -> 2)
+                {
+                    "id": "agent_admin_auth",
+                    "name": "Admin RBAC Security Specialist",
+                    "role": "backend_specialist",
+                    "goal": "Enforce authentication check restricting user addition and removal strictly to admin@gmail.com.",
+                    "stream_id": "stream_admin",
+                    "stream_title": "Admin RBAC Management Track",
+                    "depth": 1,
+                    "depends_on": [],
+                    "status": "pending",
+                    "output": None,
+                    "artifacts": {},
+                },
+                {
+                    "id": "agent_admin_mgmt",
+                    "name": "Admin Console Specialist",
+                    "role": "component_specialist",
+                    "goal": "Build admin dashboard modal/panel allowing admin@gmail.com to add and remove users.",
+                    "stream_id": "stream_admin",
+                    "stream_title": "Admin RBAC Management Track",
+                    "depth": 2,
+                    "depends_on": ["agent_admin_auth"],
+                    "status": "pending",
+                    "output": None,
+                    "artifacts": {},
+                },
+            ],
+        )
+
+    # 2. Composite Multi-Depth Dynamic Streams: Wipe + Animal Essay/Text File + React School project
+    has_wipe_kw = bool(re.search(r"\b(delete\s+all|wipe|clean\s+workspace|empty\s+this\s+folder)\b", t))
+    has_animal_kw = bool(re.search(r"\b(lion|tiger|owl|animal|essay|txt|text\s+file)\b", t))
+    has_react_kw = any(k in t for k in ["react", "school", "dashboard and nav", "navbar", "vite", "scaffold"])
+
+    if has_wipe_kw and (has_animal_kw or has_react_kw):
+        plan_msg = (
+            "Hierarchical Multi-Depth DAG: Independent parallel tracks for Workspace Management (approval gated), "
+            "Animal Research dossier, and React Application development."
+        )
+        return (
+            "feature_engineering",
+            True,
+            True,
+            True,
+            plan_msg,
+            [
+                # Stream 1: Workspace Management (Depth 1)
+                {
+                    "id": "agent_workspace",
+                    "name": "Workspace Cleanup Specialist",
+                    "role": "code_specialist",
+                    "goal": "Clean and wipe all files from target workspace upon human confirmation.",
+                    "stream_id": "stream_workspace",
+                    "stream_title": "Workspace Management Track",
+                    "depth": 1,
+                    "depends_on": [],
+                    "status": "pending",
+                    "output": None,
+                    "artifacts": {},
+                },
+                # Stream 2: Animal Knowledge (Depth 1 -> 2)
+                {
+                    "id": "agent_animal_research",
+                    "name": "Wildlife Research Specialist",
+                    "role": "research_specialist",
+                    "goal": "Gather comprehensive facts and traits for lion, tiger, and owl.",
+                    "stream_id": "stream_animals",
+                    "stream_title": "Wildlife Knowledge Track",
+                    "depth": 1,
+                    "depends_on": [],
+                    "status": "pending",
+                    "output": None,
+                    "artifacts": {},
+                },
+                {
+                    "id": "agent_animal_writer",
+                    "name": "Wildlife Content Specialist",
+                    "role": "writer_specialist",
+                    "goal": "Compile and draft animal dossier into target text file.",
+                    "stream_id": "stream_animals",
+                    "stream_title": "Wildlife Knowledge Track",
+                    "depth": 2,
+                    "depends_on": ["agent_animal_research"],
+                    "status": "pending",
+                    "output": None,
+                    "artifacts": {},
+                },
+                # Stream 3: React School Portal (Depth 1 -> 2)
+                {
+                    "id": "agent_react_scaffold",
+                    "name": "Project Scaffolder Specialist",
+                    "role": "scaffold_specialist",
+                    "goal": "Scaffold React project boilerplate, configurations, and core dependencies.",
+                    "stream_id": "stream_react_school",
+                    "stream_title": "React Application Track",
+                    "depth": 1,
+                    "depends_on": [],
+                    "status": "pending",
+                    "output": None,
+                    "artifacts": {},
+                },
+                {
+                    "id": "agent_school_dashboard",
+                    "name": "School Dashboard & Nav Specialist",
+                    "role": "component_specialist",
+                    "goal": "Construct navigation bar and responsive school directory dashboard.",
+                    "stream_id": "stream_react_school",
+                    "stream_title": "React Application Track",
+                    "depth": 2,
+                    "depends_on": ["agent_react_scaffold"],
+                    "status": "pending",
+                    "output": None,
+                    "artifacts": {},
+                },
+            ],
+        )
+
+    # 3. Workspace / Wipe / Folder Deletion (Single task)
     if is_delete_all_request(task_desc) or is_delete_folder_request(task_desc) or re.search(r"\b(delete\s+all|wipe|clean\s+workspace|empty\s+this\s+folder)\b", t):
         folder_target = extract_folder_name_from_task(task_desc) or "folder"
         plan_msg = (
@@ -86,6 +386,9 @@ def detect_heuristic_archetype(task_desc: str) -> Tuple[str, bool, bool, bool, s
                     "name": "Workspace Cleanup Specialist",
                     "role": "code_specialist",
                     "goal": task_desc,
+                    "stream_id": "stream_workspace",
+                    "stream_title": "Workspace Track",
+                    "depth": 1,
                     "depends_on": [],
                     "status": "pending",
                     "output": None,
@@ -94,7 +397,7 @@ def detect_heuristic_archetype(task_desc: str) -> Tuple[str, bool, bool, bool, s
             ],
         )
 
-    # 2. Scaffolding / Project Initialization (React, Vite, Next, FastAPI, boilerplate, etc.)
+    # 4. Scaffolding / Project Initialization (React, Vite, Next, FastAPI, boilerplate, etc.)
     is_scaffold = any(
         k in t for k in [
             "npm create", "create-react-app", "create react", "vite", "scaffold",
@@ -116,6 +419,9 @@ def detect_heuristic_archetype(task_desc: str) -> Tuple[str, bool, bool, bool, s
                     "name": "Project Scaffolder Specialist",
                     "role": "scaffold_specialist",
                     "goal": f"Scaffold project structure, build configs, package.json, and boilerplate entry files for: {task_desc}",
+                    "stream_id": "stream_scaffold",
+                    "stream_title": "Scaffolding Track",
+                    "depth": 1,
                     "depends_on": [],
                     "status": "pending",
                     "output": None,
@@ -126,6 +432,9 @@ def detect_heuristic_archetype(task_desc: str) -> Tuple[str, bool, bool, bool, s
                     "name": "Component & App Specialist",
                     "role": "component_specialist",
                     "goal": f"Implement interactive components, styling, and application logic on top of the scaffold for: {task_desc}",
+                    "stream_id": "stream_scaffold",
+                    "stream_title": "Scaffolding Track",
+                    "depth": 2,
                     "depends_on": ["agent_scaffold"],
                     "status": "pending",
                     "output": None,
@@ -134,7 +443,7 @@ def detect_heuristic_archetype(task_desc: str) -> Tuple[str, bool, bool, bool, s
             ],
         )
 
-    # 3. Content / Essay / Docs
+    # 5. Content / Essay / Docs
     is_content = (
         bool(re.search(r"\b(essay|poem|story|article|blog|txt\b|markdown|readme|write\s+about|documentation|notes)\b", t))
         and not any(code_kw in t for code_kw in ["pytest", "def ", "class ", "api", "endpoint", "flask", "fastapi", "npm", "react", "html"])
@@ -152,6 +461,9 @@ def detect_heuristic_archetype(task_desc: str) -> Tuple[str, bool, bool, bool, s
                     "name": "Research & Knowledge Specialist",
                     "role": "research_specialist",
                     "goal": f"Gather domain facts, structure, and key outline for: {task_desc}",
+                    "stream_id": "stream_content",
+                    "stream_title": "Content Track",
+                    "depth": 1,
                     "depends_on": [],
                     "status": "pending",
                     "output": None,
@@ -162,6 +474,9 @@ def detect_heuristic_archetype(task_desc: str) -> Tuple[str, bool, bool, bool, s
                     "name": "Content Writer Specialist",
                     "role": "writer_specialist",
                     "goal": f"Draft complete, polished text formatted into target file for: {task_desc}",
+                    "stream_id": "stream_content",
+                    "stream_title": "Content Track",
+                    "depth": 2,
                     "depends_on": ["agent_research"],
                     "status": "pending",
                     "output": None,
@@ -170,7 +485,7 @@ def detect_heuristic_archetype(task_desc: str) -> Tuple[str, bool, bool, bool, s
             ],
         )
 
-    # 4. Media Showcase with Dynamic Visual Assets
+    # 6. Media Showcase with Dynamic Visual Assets
     is_media_showcase = any(k in t for k in ["image", "photo", "picture", "asset", "logo", "illustration"])
     if is_media_showcase:
         return (
@@ -185,6 +500,9 @@ def detect_heuristic_archetype(task_desc: str) -> Tuple[str, bool, bool, bool, s
                     "name": "Asset & Media Specialist",
                     "role": "asset_specialist",
                     "goal": f"Gather and download high-resolution verified media assets for: {task_desc}",
+                    "stream_id": "stream_assets",
+                    "stream_title": "Media Assets Track",
+                    "depth": 1,
                     "depends_on": [],
                     "status": "pending",
                     "output": None,
@@ -195,6 +513,9 @@ def detect_heuristic_archetype(task_desc: str) -> Tuple[str, bool, bool, bool, s
                     "name": "Dashboard UI Specialist",
                     "role": "frontend_specialist",
                     "goal": f"Construct responsive presentation page embedding verified media assets for: {task_desc}",
+                    "stream_id": "stream_frontend",
+                    "stream_title": "UI Presentation Track",
+                    "depth": 1,
                     "depends_on": ["agent_asset"],
                     "status": "pending",
                     "output": None,
@@ -203,7 +524,7 @@ def detect_heuristic_archetype(task_desc: str) -> Tuple[str, bool, bool, bool, s
             ],
         )
 
-    # 5. Full-Stack / Web Apps / Multi-Component Software
+    # 7. Full-Stack / Web Apps / Multi-Component Software
     words = re.findall(r"\w+", t)
     is_fullstack = any(
         k in t for k in [
@@ -231,6 +552,9 @@ def detect_heuristic_archetype(task_desc: str) -> Tuple[str, bool, bool, bool, s
                     "name": "Live Price & Data Specialist",
                     "role": "data_specialist",
                     "goal": f"Build data poller, API fetcher, models, or mock data feed for: {task_desc}",
+                    "stream_id": "stream_backend",
+                    "stream_title": "Data & API Track",
+                    "depth": 1,
                     "depends_on": [],
                     "status": "pending",
                     "output": None,
@@ -241,6 +565,9 @@ def detect_heuristic_archetype(task_desc: str) -> Tuple[str, bool, bool, bool, s
                     "name": "Backend API Specialist",
                     "role": "backend_specialist",
                     "goal": f"Create API service and logic for: {task_desc}",
+                    "stream_id": "stream_backend",
+                    "stream_title": "Data & API Track",
+                    "depth": 2,
                     "depends_on": ["agent_data"],
                     "status": "pending",
                     "output": None,
@@ -251,6 +578,9 @@ def detect_heuristic_archetype(task_desc: str) -> Tuple[str, bool, bool, bool, s
                     "name": "Dashboard UI Specialist",
                     "role": "frontend_specialist",
                     "goal": f"Construct responsive UI dashboard and presentation layer for: {task_desc}",
+                    "stream_id": "stream_frontend",
+                    "stream_title": "UI Dashboard Track",
+                    "depth": 1,
                     "depends_on": ["agent_backend"],
                     "status": "pending",
                     "output": None,
@@ -259,7 +589,7 @@ def detect_heuristic_archetype(task_desc: str) -> Tuple[str, bool, bool, bool, s
             ],
         )
 
-    # 6. Standard Targeted Bugfix / Code Patch (Single file / precise fix)
+    # 8. Standard Targeted Bugfix / Code Patch (Single file / precise fix)
     return (
         "bugfix",
         False,
@@ -272,6 +602,9 @@ def detect_heuristic_archetype(task_desc: str) -> Tuple[str, bool, bool, bool, s
                 "name": "Code Implementation Specialist",
                 "role": "code_specialist",
                 "goal": task_desc,
+                "stream_id": "stream_code",
+                "stream_title": "Code Patch Track",
+                "depth": 1,
                 "depends_on": [],
                 "status": "pending",
                 "output": None,
@@ -391,9 +724,30 @@ def supervisor_node(state: CrewlineState) -> CrewlineState:
             requires_testing = parsed.get("requires_testing", requires_testing)
             requires_review = parsed.get("requires_review", requires_review)
             plan_summary = parsed.get("plan_summary", plan_summary)
+            raw_task_streams = parsed.get("task_streams", [])
             raw_subagents = parsed.get("subagents", [])
 
-            if raw_subagents:
+            if raw_task_streams:
+                subagents = []
+                for s_idx, st in enumerate(raw_task_streams):
+                    s_id = st.get("stream_id") or f"stream_{s_idx+1}"
+                    s_title = st.get("stream_title") or f"Stream {s_idx+1}"
+                    for n_idx, sa in enumerate(st.get("nodes", [])):
+                        depth = sa.get("depth", n_idx + 1)
+                        subagents.append({
+                            "id": sa.get("id", f"agent_{s_id}_{n_idx+1}"),
+                            "name": sa.get("name", "Specialist Agent"),
+                            "role": sa.get("role", "code_specialist"),
+                            "goal": sa.get("goal", task_desc),
+                            "stream_id": s_id,
+                            "stream_title": s_title,
+                            "depth": depth,
+                            "depends_on": sa.get("depends_on", []),
+                            "status": "pending",
+                            "output": None,
+                            "artifacts": {},
+                        })
+            elif raw_subagents:
                 subagents = []
                 for sa in raw_subagents:
                     subagents.append({
@@ -401,6 +755,9 @@ def supervisor_node(state: CrewlineState) -> CrewlineState:
                         "name": sa.get("name", "Specialist Agent"),
                         "role": sa.get("role", "code_specialist"),
                         "goal": sa.get("goal", task_desc),
+                        "stream_id": sa.get("stream_id"),
+                        "stream_title": sa.get("stream_title"),
+                        "depth": sa.get("depth", 1),
                         "depends_on": sa.get("depends_on", []),
                         "status": "pending",
                         "output": None,
@@ -409,6 +766,9 @@ def supervisor_node(state: CrewlineState) -> CrewlineState:
         except Exception as e:
             logger.warning(f"Supervisor LLM decomposition fallback to heuristic: {e}")
 
+    # Build hierarchical task streams
+    task_streams = build_task_streams_from_subagents(subagents)
+
     # Populate state
     state["plan"] = plan_summary
     state["task_archetype"] = task_archetype
@@ -416,6 +776,7 @@ def supervisor_node(state: CrewlineState) -> CrewlineState:
     state["requires_testing"] = requires_testing
     state["requires_review"] = requires_review
     state["subagents"] = subagents
+    state["task_streams"] = task_streams
     state["subagent_artifacts"] = {}
 
     step_number = len(steps) + 1
@@ -430,12 +791,16 @@ def supervisor_node(state: CrewlineState) -> CrewlineState:
             "requires_testing": requires_testing,
             "requires_review": requires_review,
             "subagents_count": len(subagents),
+            "task_streams": task_streams,
             "subagents": [
                 {
                     "id": sa["id"],
                     "name": sa["name"],
                     "role": sa["role"],
                     "goal": sa["goal"],
+                    "stream_id": sa.get("stream_id"),
+                    "stream_title": sa.get("stream_title"),
+                    "depth": sa.get("depth", 1),
                     "depends_on": sa["depends_on"],
                 }
                 for sa in subagents

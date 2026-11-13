@@ -48,3 +48,4 @@ class TaskResponse(BaseModel):
     completed_at: Optional[str] = None
     error_message: Optional[str] = None
     subagents: Optional[List[Dict[str, Any]]] = None
+    task_streams: Optional[List[Dict[str, Any]]] = None

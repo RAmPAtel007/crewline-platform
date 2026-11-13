@@ -19,6 +19,7 @@ import {
   Loader2,
   Layers,
   MessageSquareCode,
+  GitMerge,
 } from "lucide-react";
 
 interface WorkflowNodeProps {
@@ -43,6 +44,7 @@ const ICON_MAP: Record<string, React.ElementType> = {
   Sparkles,
   Layers,
   MessageSquareCode,
+  GitMerge,
 };
 
 const COLOR_MAP = {

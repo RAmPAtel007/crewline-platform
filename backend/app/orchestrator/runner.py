@@ -526,6 +526,7 @@ def run_task_pipeline(
             completed_at=completed_time if final_status != "WAITING_APPROVAL" else None,
             error_message=final_state.get("error_message"),
             subagents=final_state.get("subagents"),
+            task_streams=final_state.get("task_streams"),
         )
 
         TASKS_DB[task_id] = response
@@ -552,6 +553,7 @@ def run_task_pipeline(
                 applied_patch=applied_patch,
                 test_output=final_state.get("test_output"),
                 error_message=final_state.get("error_message"),
+                task_streams=final_state.get("task_streams"),
                 completed_at=completed_time if final_status != "WAITING_APPROVAL" else None,
             )
 

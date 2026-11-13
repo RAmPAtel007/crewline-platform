@@ -26,6 +26,7 @@ export default defineSchema({
     sessionId: v.optional(v.string()),
     sessionTurn: v.optional(v.number()),
     commitSha: v.optional(v.string()),
+    taskStreams: v.optional(v.any()),
     createdAt: v.string(),
     completedAt: v.optional(v.string()),
   })

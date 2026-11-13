@@ -12,6 +12,7 @@ export const createRun = mutation({
     sessionId: v.optional(v.string()),
     sessionTurn: v.optional(v.number()),
     commitSha: v.optional(v.string()),
+    taskStreams: v.optional(v.any()),
   },
   handler: async (ctx, args) => {
     const runId = await ctx.db.insert("runs", {
@@ -25,6 +26,7 @@ export const createRun = mutation({
       sessionId: args.sessionId,
       sessionTurn: args.sessionTurn,
       commitSha: args.commitSha,
+      taskStreams: args.taskStreams,
       createdAt: new Date().toISOString(),
     });
     return runId;
@@ -51,6 +53,7 @@ export const updateRunStatus = mutation({
     totalCost: v.optional(v.number()),
     totalTokens: v.optional(v.number()),
     commitSha: v.optional(v.string()),
+    taskStreams: v.optional(v.any()),
     completedAt: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
