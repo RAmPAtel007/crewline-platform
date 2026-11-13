@@ -246,7 +246,7 @@ export default function DashboardPage() {
           details: testStep?.details,
         };
       }
-      if (selectedNodeId === "node_outcome" || selectedNodeId === "outcome") {
+      if (selectedNodeId === "node_outcome" || selectedNodeId === "outcome" || selectedNodeId.includes("outcome")) {
         return {
           id: "node_outcome",
           type: "outcome" as const,
@@ -256,6 +256,19 @@ export default function DashboardPage() {
           iconName: "CheckCircle2",
           colorScheme: "emerald" as const,
           details: { status: selectedRun?.status },
+        };
+      }
+      if (selectedNodeId.includes("convergence")) {
+        const convStep = steps.find((s) => s.nodeName === "fleet_convergence");
+        return {
+          id: selectedNodeId,
+          type: "convergence" as const,
+          title: "Fleet Convergence Join",
+          subtitle: "Parallel Streams Unified",
+          status: (convStep?.status || "completed") as any,
+          iconName: "GitMerge",
+          colorScheme: "indigo" as const,
+          details: convStep?.details,
         };
       }
       return null;
