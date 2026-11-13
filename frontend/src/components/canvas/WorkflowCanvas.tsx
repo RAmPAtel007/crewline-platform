@@ -164,10 +164,7 @@ export function WorkflowCanvas({
     // Pre-calculate dynamic turn layouts based on subagent counts to prevent horizontal overlap
     let currentLeft = displayRuns.length === 1 ? 420 : 100;
     const turnLayouts = displayRuns.map((r, idx) => {
-      let turnSteps = steps.filter((s) => s.runId === r._id);
-      if (turnSteps.length === 0 && r._id === run?._id) {
-        turnSteps = steps;
-      }
+      const turnSteps = steps.filter((s) => s.runId === r._id);
       const supervisorStep = turnSteps.find(
         (s) => s.nodeName === "supervisor" || s.nodeName === "planner"
       );
@@ -219,18 +216,15 @@ export function WorkflowCanvas({
     let maxOverallY = 600;
 
     displayRuns.forEach((r, turnIdx) => {
-      const isCurrentRunActive = r.status === "RUNNING";
+      const isCurrentRunActive = r.status === "RUNNING" || r.status === "PENDING";
       const isSuccess = r.status === "SUCCESS";
       const isFailed = r.status === "FAILED";
       const isCancelled = r.status === "CANCELLED";
       const isRolledBack = r.status === "ROLLED_BACK";
       const isWaitingApproval = r.status === "WAITING_APPROVAL";
 
-      // Steps belonging to this specific run turn
-      let turnSteps = steps.filter((s) => s.runId === r._id);
-      if (turnSteps.length === 0 && r._id === run?._id) {
-        turnSteps = steps;
-      }
+      // Steps belonging strictly to this specific run turn
+      const turnSteps = steps.filter((s) => s.runId === r._id);
 
       const stepMap = new Map<string, any>();
       turnSteps.forEach((s) => stepMap.set(s.nodeName, s));
@@ -838,7 +832,8 @@ export function WorkflowCanvas({
       if (currentY > maxOverallY) maxOverallY = currentY;
 
       // ONLY record bounding frame once the turn/task has COMPLETED (not in live runtime)
-      if (!isCurrentRunActive) {
+      const isTurnCompleted = isSuccess || isFailed || isRolledBack || isCancelled;
+      if (isTurnCompleted) {
         const palette = N8N_PALETTES[turnIdx % N8N_PALETTES.length];
         const turnFrameHeight = Math.max(340, currentY + 24 - turnStartY);
         frames.push({

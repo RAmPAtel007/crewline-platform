@@ -12,7 +12,7 @@ import { WorkspaceHeader } from "@/components/canvas/WorkspaceHeader";
 import { PersistentCommandBar } from "@/components/canvas/PersistentCommandBar";
 import { NodeInspectorDrawer } from "@/components/canvas/NodeInspectorDrawer";
 import { CodebaseExplorerDrawer } from "@/components/canvas/CodebaseExplorerDrawer";
-import { X, History, Sparkles, FolderCode } from "lucide-react";
+import { X, History, Sparkles, FolderCode, Loader2 } from "lucide-react";
 
 export default function DashboardPage() {
   const [activeRepo, setActiveRepo] = useState<string>("toy_repos/math_calculator");
@@ -30,18 +30,22 @@ export default function DashboardPage() {
   const rawRuns = useQuery(api.runs.listRuns);
   const runs = (rawRuns || []) as unknown as RunItem[];
 
-  // Filter runs belonging to the current session (or fallback to latest)
-  const sessionRuns = runs.filter((r: any) => r.sessionId === sessionId);
-  const activeRunsPool = sessionRuns.length > 0 ? sessionRuns : runs;
+  // Filter runs belonging strictly to the current workspace session
+  const sessionRuns = useMemo(() => {
+    return runs.filter((r: any) => r.sessionId === sessionId);
+  }, [runs, sessionId]);
 
   // Chronological list of runs in current workspace session (Turn 1, Turn 2, ...)
   const sessionRunsChronological = useMemo(() => {
     return [...sessionRuns].reverse();
   }, [sessionRuns]);
 
-  // Active run selection: prefer explicitly selected, or most recent run in pool
-  const activeRunId = selectedRunId || (activeRunsPool.length > 0 ? activeRunsPool[0]._id : null);
-  const selectedRun = runs.find((r) => r._id === activeRunId) || (activeRunsPool.length > 0 ? activeRunsPool[0] : null);
+  // Active run selection:
+  // - If user explicitly selected a run from history drawer, view that run
+  // - Otherwise, select the latest run from the current session
+  // - If current session has no runs yet, null (clean fresh workspace canvas!)
+  const activeRunId = selectedRunId || (sessionRuns.length > 0 ? sessionRuns[0]._id : null);
+  const selectedRun = activeRunId ? (runs.find((r) => r._id === activeRunId) || null) : null;
 
   // If a run is active, sync activeRepo to its repoUrl
   useEffect(() => {
@@ -258,8 +262,8 @@ export default function DashboardPage() {
     })()
   ) : null;
 
-  const isRunning = isSubmitting || selectedRun?.status === "RUNNING";
-  const turnCount = sessionRuns.length > 0 ? sessionRuns.length : (runs.length > 0 ? 1 : 0);
+  const isRunning = isSubmitting || selectedRun?.status === "RUNNING" || selectedRun?.status === "PENDING";
+  const turnCount = sessionRuns.length > 0 ? sessionRuns.length : (isSubmitting ? 1 : 0);
 
   return (
     <div className="h-screen w-screen flex flex-col bg-slate-50 overflow-hidden font-sans relative">
@@ -291,6 +295,18 @@ export default function DashboardPage() {
             activeRepo={activeRepo}
             sessionId={sessionId}
           />
+        ) : isSubmitting ? (
+          <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center text-slate-500 n8n-canvas-bg">
+            <div className="w-14 h-14 rounded-2xl bg-white border border-slate-200/90 shadow-sm flex items-center justify-center mb-4">
+              <Loader2 className="w-7 h-7 text-blue-600 animate-spin" />
+            </div>
+            <h2 className="text-xl font-bold text-slate-800 mb-1.5">
+              Initializing Autonomous Fleet...
+            </h2>
+            <p className="text-xs text-slate-500 max-w-md mb-6 leading-relaxed">
+              Setting up Turn 1 in <span className="font-mono text-blue-600">{activeRepo}</span>. Exploring codebase and preparing task execution graph.
+            </p>
+          </div>
         ) : (
           <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center text-slate-500 n8n-canvas-bg">
             <div className="w-14 h-14 rounded-2xl bg-white border border-slate-200/90 shadow-sm flex items-center justify-center mb-4">
