@@ -12,6 +12,7 @@ import {
   Loader2,
   GitBranch,
   ShieldAlert,
+  Square,
 } from "lucide-react";
 
 interface PersistentCommandBarProps {
@@ -21,6 +22,7 @@ interface PersistentCommandBarProps {
   activeStatus?: string;
   turnCount: number;
   onSubmitPrompt: (prompt: string) => Promise<void>;
+  onStop?: () => void;
 }
 
 const QUICK_ACTIONS = [
@@ -37,6 +39,7 @@ export function PersistentCommandBar({
   activeStatus,
   turnCount,
   onSubmitPrompt,
+  onStop,
 }: PersistentCommandBarProps) {
   const [prompt, setPrompt] = useState("");
   const [isEditingRepo, setIsEditingRepo] = useState(false);
@@ -95,7 +98,7 @@ export function PersistentCommandBar({
             disabled={isRunning}
             placeholder={
               isRunning
-                ? "Fleet is executing... please wait for the current turn to complete"
+                ? "Fleet is executing... click Stop to halt execution immediately"
                 : `Instruct Crewline in '${activeRepo}'... (Enter to send, Shift+Enter for newline)`
             }
             className="w-full resize-none border-none outline-none text-slate-800 placeholder-slate-400 text-xs sm:text-sm leading-relaxed bg-transparent disabled:opacity-60"
@@ -147,7 +150,7 @@ export function PersistentCommandBar({
               )}
             </div>
 
-            {/* Right: Submit Button */}
+            {/* Right: Submit / Stop Button */}
             <div className="flex items-center gap-2">
               {activeStatus === "WAITING_APPROVAL" && (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-300 font-bold text-[10px] animate-pulse">
@@ -155,18 +158,26 @@ export function PersistentCommandBar({
                 </span>
               )}
 
-              <button
-                type="submit"
-                disabled={!prompt.trim() || isRunning}
-                className="w-8 h-8 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:hover:bg-blue-600 text-white flex items-center justify-center shadow-sm transition-all cursor-pointer"
-                title="Send Command"
-              >
-                {isRunning ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
+              {isRunning ? (
+                <button
+                  type="button"
+                  onClick={onStop}
+                  className="h-8 px-3 rounded-xl bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white flex items-center gap-1.5 shadow-sm transition-all cursor-pointer text-xs font-semibold animate-pulse"
+                  title="Stop Execution (Halt task & cancel run)"
+                >
+                  <Square className="w-3.5 h-3.5 fill-current" />
+                  <span>Stop</span>
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={!prompt.trim()}
+                  className="w-8 h-8 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:hover:bg-blue-600 text-white flex items-center justify-center shadow-sm transition-all cursor-pointer"
+                  title="Send Command"
+                >
                   <ArrowUp className="w-4 h-4" />
-                )}
-              </button>
+                </button>
+              )}
             </div>
           </div>
         </form>

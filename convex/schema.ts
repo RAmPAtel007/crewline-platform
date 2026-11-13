@@ -12,7 +12,8 @@ export default defineSchema({
       v.literal("SUCCESS"),
       v.literal("FAILED"),
       v.literal("ROLLED_BACK"),
-      v.literal("WAITING_APPROVAL")
+      v.literal("WAITING_APPROVAL"),
+      v.literal("CANCELLED")
     ),
     attempts: v.number(),
     maxAttempts: v.number(),

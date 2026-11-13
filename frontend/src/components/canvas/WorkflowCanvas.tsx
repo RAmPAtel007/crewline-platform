@@ -211,6 +211,7 @@ export function WorkflowCanvas({
       const isCurrentRunActive = r.status === "RUNNING";
       const isSuccess = r.status === "SUCCESS";
       const isFailed = r.status === "FAILED";
+      const isCancelled = r.status === "CANCELLED";
       const isRolledBack = r.status === "ROLLED_BACK";
       const isWaitingApproval = r.status === "WAITING_APPROVAL";
 
@@ -624,21 +625,27 @@ export function WorkflowCanvas({
         }
 
         // -----------------------------------------------------------
-        // NODE 8: Outcome Node (Spawns on final verification)
+        // NODE 8: Outcome Node (Spawns on final verification or stop)
         // -----------------------------------------------------------
-        if (isSuccess || isFailed || isRolledBack) {
+        if (isSuccess || isFailed || isRolledBack || isCancelled) {
           const outcomeNode: CanvasNodeData = {
             id: `run_${r._id}_outcome`,
             type: "outcome",
-            title: isSuccess ? `Turn ${turnNumber} Verified (Passed)` : "Turn Finished",
+            title: isSuccess
+              ? `Turn ${turnNumber} Verified (Passed)`
+              : isCancelled
+              ? `Turn ${turnNumber} Halted`
+              : "Turn Finished",
             subtitle: isSuccess
               ? "All execution tasks verified"
+              : isCancelled
+              ? "Execution stopped by user"
               : isRolledBack
               ? "Auto-rolled back to clean git state"
               : r.errorMessage || "Review logs",
             status: isSuccess ? "completed" : "failed",
-            iconName: isSuccess ? "CheckCircle2" : isRolledBack ? "RotateCcw" : "XCircle",
-            colorScheme: isSuccess ? "emerald" : "rose",
+            iconName: isSuccess ? "CheckCircle2" : isCancelled ? "Square" : isRolledBack ? "RotateCcw" : "XCircle",
+            colorScheme: isSuccess ? "emerald" : isCancelled ? "amber" : "rose",
             runId: r._id,
             turnNumber,
             details: {
@@ -681,6 +688,8 @@ export function WorkflowCanvas({
           taskTitle: getShortTaskContext(r.taskDescription),
           status: isSuccess
             ? "completed"
+            : isCancelled
+            ? "failed"
             : isFailed
             ? "failed"
             : isWaitingApproval

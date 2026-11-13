@@ -21,6 +21,13 @@ class TaskRequest(BaseModel):
     session_id: Optional[str] = Field(default=None, description="Workspace session ID to maintain continuous context across multiple turns")
 
 
+class StopTaskRequest(BaseModel):
+    task_id: Optional[str] = Field(default=None, description="Task ID to cancel")
+    convex_run_id: Optional[str] = Field(default=None, description="Convex Run ID")
+    session_id: Optional[str] = Field(default=None, description="Session ID")
+    repo_path: Optional[str] = Field(default=None, description="Repository path to rollback uncommitted changes if needed")
+
+
 class TaskResponse(BaseModel):
     task_id: str
     convex_run_id: Optional[str] = None

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
-import { useQuery } from "convex/react";
+import { useQuery, useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
 import { Id } from "convex/_generated/dataModel";
 
@@ -23,6 +23,8 @@ export default function DashboardPage() {
   const [isHistoryDrawerOpen, setIsHistoryDrawerOpen] = useState<boolean>(false);
   const [isCodebaseExplorerOpen, setIsCodebaseExplorerOpen] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+
+  const cancelRunMutation = useMutation(api.runs.cancelRun);
 
   // 1. Real-Time Query: List of all runs
   const rawRuns = useQuery(api.runs.listRuns);
@@ -99,6 +101,35 @@ export default function DashboardPage() {
     } catch (err: any) {
       console.error("Task submission error:", err);
       alert(err.message || "Failed to execute prompt.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // Stop / Cancel active execution immediately
+  const handleStopTask = async () => {
+    const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || "http://127.0.0.1:8000";
+    const targetRun = selectedRun || sessionRuns.find((r: any) => r.status === "RUNNING");
+    const runId = targetRun?._id;
+
+    try {
+      // 1. Immediately update Convex status to CANCELLED for reactive UI feedback
+      if (runId) {
+        await cancelRunMutation({ runId: runId as Id<"runs"> });
+      }
+
+      // 2. Call backend to halt execution thread and rollback any dirty uncommitted changes
+      await fetch(`${backendUrl}/api/tasks/stop`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          convex_run_id: runId,
+          session_id: sessionId,
+          repo_path: activeRepo,
+        }),
+      });
+    } catch (err: any) {
+      console.error("Task stop error:", err);
     } finally {
       setIsSubmitting(false);
     }
@@ -242,6 +273,7 @@ export default function DashboardPage() {
         onOpenHistory={() => setIsHistoryDrawerOpen(true)}
         onNewSession={handleNewSession}
         onOpenCodebaseExplorer={() => setIsCodebaseExplorerOpen(true)}
+        onStop={handleStopTask}
       />
 
       {/* 2. Main Visual Canvas Area */}
@@ -285,6 +317,7 @@ export default function DashboardPage() {
         activeStatus={selectedRun?.status}
         turnCount={turnCount}
         onSubmitPrompt={handlePromptSubmit}
+        onStop={handleStopTask}
       />
 
       {/* 4. Slide-Over Node Inspector Drawer */}

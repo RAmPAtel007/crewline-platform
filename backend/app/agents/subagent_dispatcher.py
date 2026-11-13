@@ -1113,6 +1113,13 @@ def subagent_dispatcher_node(state: CrewlineState) -> CrewlineState:
 
     # Multi-Agent Collaborative Execution Loop
     for sa in subagents:
+        from app.orchestrator.runner import is_task_cancelled
+        if is_task_cancelled(state.get("task_id"), convex_run_id, state.get("session_id")):
+            logger.info(f"Task {state.get('task_id')} cancelled by user. Halting subagent execution.")
+            state["status"] = "CANCELLED"
+            state["error_message"] = "Execution stopped by user."
+            break
+
         sa_id = sa["id"]
         sa_name = sa["name"]
         sa_role = sa["role"]

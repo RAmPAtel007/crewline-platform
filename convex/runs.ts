@@ -41,7 +41,8 @@ export const updateRunStatus = mutation({
       v.literal("SUCCESS"),
       v.literal("FAILED"),
       v.literal("ROLLED_BACK"),
-      v.literal("WAITING_APPROVAL")
+      v.literal("WAITING_APPROVAL"),
+      v.literal("CANCELLED")
     ),
     attempts: v.optional(v.number()),
     appliedPatch: v.optional(v.string()),
@@ -55,6 +56,21 @@ export const updateRunStatus = mutation({
   handler: async (ctx, args) => {
     const { runId, ...fields } = args;
     await ctx.db.patch(runId, fields);
+  },
+});
+
+// Mutation: Cancel/Stop an active run
+export const cancelRun = mutation({
+  args: {
+    runId: v.id("runs"),
+    errorMessage: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    await ctx.db.patch(args.runId, {
+      status: "CANCELLED",
+      errorMessage: args.errorMessage || "Execution stopped by user",
+      completedAt: new Date().toISOString(),
+    });
   },
 });
 

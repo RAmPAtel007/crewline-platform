@@ -2,8 +2,8 @@ import logging
 from typing import List, Optional
 from fastapi import APIRouter, HTTPException, BackgroundTasks
 
-from app.schemas.task import TaskRequest, TaskResponse
-from app.orchestrator.runner import execute_task_sync, execute_task_async, resume_task_after_approval, TASKS_DB
+from app.schemas.task import TaskRequest, TaskResponse, StopTaskRequest
+from app.orchestrator.runner import execute_task_sync, execute_task_async, resume_task_after_approval, stop_task_execution, TASKS_DB
 from app.db.convex_client import convex_service
 
 logger = logging.getLogger("crewline.api.tasks")
@@ -43,6 +43,46 @@ class RevertTaskRequest(BaseModel):
     repo_path: str
     target_turn: int
     target_commit_sha: Optional[str] = None
+
+
+@router.post("/stop")
+def stop_running_task(payload: Optional[StopTaskRequest] = None):
+    """
+    Halts execution of an active task, marks status as CANCELLED, and rolls back any uncommitted changes.
+    Can be stopped by task_id, convex_run_id, or session_id.
+    """
+    try:
+        t_id = payload.task_id if payload else None
+        c_id = payload.convex_run_id if payload else None
+        s_id = payload.session_id if payload else None
+        r_path = payload.repo_path if payload else None
+        res = stop_task_execution(
+            task_id=t_id,
+            convex_run_id=c_id,
+            session_id=s_id,
+            repo_path=r_path,
+        )
+        return res
+    except Exception as e:
+        logger.error(f"Error stopping task: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/{task_id}/stop")
+def stop_specific_task(task_id: str, payload: Optional[StopTaskRequest] = None):
+    """Halts execution of a specific task by task_id."""
+    try:
+        r_path = payload.repo_path if payload else None
+        c_id = payload.convex_run_id if payload else None
+        res = stop_task_execution(
+            task_id=task_id,
+            convex_run_id=c_id,
+            repo_path=r_path,
+        )
+        return res
+    except Exception as e:
+        logger.error(f"Error stopping task {task_id}: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 @router.post("/revert")

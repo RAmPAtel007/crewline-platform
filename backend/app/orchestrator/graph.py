@@ -78,6 +78,8 @@ def route_tester_outcome(state: CrewlineState) -> str:
 
 def route_after_coder(state: CrewlineState) -> str:
     """Routes to reviewer if review is required, otherwise directly to approval."""
+    if state.get("status") == "CANCELLED":
+        return "halt_cancelled"
     if not state.get("requires_review", True):
         logger.info(f"Task {state.get('task_id', 'unknown')}: requires_review is False. Skipping reviewer node.")
         return "skip_reviewer"
@@ -86,6 +88,8 @@ def route_after_coder(state: CrewlineState) -> str:
 
 def route_approval_outcome(state: CrewlineState) -> str:
     """Routes to END if human approval is required, otherwise proceeds to testing or completes directly."""
+    if state.get("status") == "CANCELLED":
+        return "pause_for_human"
     if state.get("status") == "WAITING_APPROVAL":
         logger.info(f"Task {state.get('task_id', 'unknown')} pausing for human approval.")
         return "pause_for_human"
@@ -121,6 +125,7 @@ def build_crewline_graph() -> StateGraph:
         {
             "proceed_to_reviewer": "reviewer",
             "skip_reviewer": "approval",
+            "halt_cancelled": END,
         }
     )
     workflow.add_edge("reviewer", "approval")

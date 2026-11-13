@@ -5,7 +5,7 @@ import logging
 import subprocess
 from pathlib import Path
 from datetime import datetime, timezone
-from typing import Dict, Optional, Any
+from typing import Dict, Optional, Any, Set
 from rich.console import Console
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -44,6 +44,90 @@ def safe_rule(*args, **kwargs):
 TASKS_DB: Dict[str, TaskResponse] = {}
 STATES_DB: Dict[str, CrewlineState] = {}
 SESSIONS_DB: Dict[str, Dict[str, Any]] = {}
+CANCELLED_TASKS: Set[str] = set()
+
+
+def is_task_cancelled(
+    task_id: Optional[str] = None,
+    convex_run_id: Optional[str] = None,
+    session_id: Optional[str] = None,
+) -> bool:
+    """Checks if a task, run, or session has received a stop/cancel signal."""
+    if task_id and task_id in CANCELLED_TASKS:
+        return True
+    if convex_run_id and convex_run_id in CANCELLED_TASKS:
+        return True
+    if session_id and session_id in CANCELLED_TASKS:
+        return True
+    return False
+
+
+def stop_task_execution(
+    task_id: Optional[str] = None,
+    convex_run_id: Optional[str] = None,
+    session_id: Optional[str] = None,
+    repo_path: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Halts execution of an active task, marks status as CANCELLED, and rolls back uncommitted changes."""
+    logger.info(f"Stop command received: task_id={task_id}, convex_run_id={convex_run_id}, session_id={session_id}")
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    if task_id:
+        CANCELLED_TASKS.add(task_id)
+    if convex_run_id:
+        CANCELLED_TASKS.add(convex_run_id)
+    if session_id:
+        CANCELLED_TASKS.add(session_id)
+
+    matched_task = None
+    if task_id and task_id in TASKS_DB:
+        matched_task = TASKS_DB[task_id]
+    elif convex_run_id:
+        for t in TASKS_DB.values():
+            if t.convex_run_id == convex_run_id:
+                matched_task = t
+                break
+    elif session_id:
+        for t in TASKS_DB.values():
+            if t.session_id == session_id and t.status in ("RUNNING", "PENDING", "WAITING_APPROVAL"):
+                matched_task = t
+                break
+
+    if matched_task:
+        matched_task.status = "CANCELLED"
+        matched_task.error_message = "Execution stopped by user."
+        matched_task.completed_at = now_iso
+        repo_path = repo_path or matched_task.repo_path
+
+    # Update Convex status
+    target_convex_id = convex_run_id or (matched_task.convex_run_id if matched_task else None)
+    if target_convex_id:
+        convex_service.update_run_status(
+            run_id=target_convex_id,
+            status="CANCELLED",
+            error_message="Execution stopped by user.",
+            completed_at=now_iso,
+        )
+
+    # Clean uncommitted working tree changes in repo if needed
+    if repo_path and Path(repo_path).exists():
+        try:
+            target_p = Path(repo_path).resolve()
+            status_res = subprocess.run(["git", "status", "--porcelain"], cwd=str(target_p), capture_output=True, text=True)
+            if status_res.stdout.strip():
+                logger.info(f"Rolling back uncommitted files in '{repo_path}' following user stop request...")
+                subprocess.run(["git", "checkout", "."], cwd=str(target_p), capture_output=True)
+                subprocess.run(["git", "clean", "-fd"], cwd=str(target_p), capture_output=True)
+        except Exception as e:
+            logger.warning(f"Could not clean workspace on stop: {e}")
+
+    return {
+        "success": True,
+        "message": "Execution halted successfully.",
+        "status": "CANCELLED",
+        "task_id": matched_task.task_id if matched_task else task_id,
+        "convex_run_id": target_convex_id,
+    }
 
 
 def init_task_run(request: TaskRequest, task_id: Optional[str] = None) -> tuple[TaskResponse, CrewlineState, str]:
@@ -379,7 +463,16 @@ def run_task_pipeline(
 
         # Format Result & Status with strict truth-in-completion verification
         completed_time = datetime.now(timezone.utc).isoformat()
-        if final_state.get("status") == "WAITING_APPROVAL":
+        if final_state.get("status") == "CANCELLED" or is_task_cancelled(task_id, initial_state.get("convex_run_id"), initial_state.get("session_id")):
+            final_status = "CANCELLED"
+            final_state["error_message"] = "Execution stopped by user."
+            # Rollback uncommitted files on disk
+            try:
+                subprocess.run(["git", "checkout", "."], cwd=str(Path(request.repo_path_or_url).resolve()), capture_output=True)
+                subprocess.run(["git", "clean", "-fd"], cwd=str(Path(request.repo_path_or_url).resolve()), capture_output=True)
+            except Exception:
+                pass
+        elif final_state.get("status") == "WAITING_APPROVAL":
             final_status = "WAITING_APPROVAL"
         elif final_state.get("patch_error"):
             final_status = "FAILED"
