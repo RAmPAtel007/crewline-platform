@@ -198,10 +198,25 @@ def coder_node(state: CrewlineState) -> CrewlineState:
             patch_error = f"LLM error: {str(e)}"
 
     is_scaffold = any(k in task_desc.lower() for k in [
-        "npm create", "create react", "vite app", "create app", "scaffold", "new react", "next app", "fastapi app", "bootstrap", "create a base"
+        "npm create", "create react", "vite app", "create app", "scaffold", "new react", "next app", "next.js", "fastapi app", "bootstrap", "create a base"
     ])
+    is_destructive_wipe = is_delete_all_request(task_desc) or is_delete_folder_request(task_desc)
 
-    if is_scaffold:
+    if is_scaffold and is_destructive_wipe:
+        # Combined Task (e.g. 1. delete all files, 2. setup Next.js app):
+        # Do NOT execute disk writes before the human approval gate!
+        diff_patch = (
+            "# Repository Cleanup & Project Scaffolding Requested:\n"
+            "# 1. Workspace will be cleaned on approved clean slate.\n"
+            "# 2. Fresh application template will be scaffolded immediately following cleanup.\n"
+            "diff --git a/ALL_FILES_AND_FOLDERS b/dev/null\n"
+            "deleted file mode 100644\n"
+            "--- a/ALL_FILES_AND_FOLDERS\n"
+            "+++ /dev/null\n"
+        )
+        patch_applied = True
+        patch_error = None
+    elif is_scaffold:
         from app.tools.project_scaffolder import scaffold_project
         scaffold_ok, scaffold_msg, created_files = scaffold_project(repo_path, task_desc)
         if scaffold_ok and created_files:

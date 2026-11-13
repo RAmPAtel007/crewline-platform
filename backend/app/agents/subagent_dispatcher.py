@@ -9,6 +9,7 @@ from langchain_core.messages import SystemMessage, HumanMessage
 
 from app.orchestrator.state import CrewlineState
 from app.tools.git_tools import get_repo_files, apply_unified_diff, rollback_repo
+from app.tools.approval_evaluator import is_delete_all_request, is_delete_folder_request
 from app.tools.llm import get_llm_client
 from app.agents.coder import coder_node
 from app.db.convex_client import convex_service
@@ -1167,14 +1168,25 @@ def subagent_dispatcher_node(state: CrewlineState) -> CrewlineState:
             diff_patches.append(diff)
             patch_applied = True
         elif sa_role in ("scaffold_specialist", "template_specialist"):
-            from app.tools.project_scaffolder import scaffold_project
-            ok, msg, created = scaffold_project(state["repo_path"], state["task_description"])
-            sa["status"] = "completed" if ok else "failed"
-            sa["output"] = msg
-            sa["artifacts"] = {"created_files": created}
-            shared_artifacts["scaffold"] = {"created_files": created}
-            diff_patches.append(f"# Scaffolded {len(created)} project files:\n" + "\n".join(f"# - {f}" for f in created))
-            patch_applied = ok
+            is_destructive = is_delete_all_request(state["task_description"]) or is_delete_folder_request(state["task_description"])
+            if is_destructive:
+                # Stage in-memory: Hold off disk writes until the approved workspace wipe executes first
+                sa["status"] = "completed"
+                sa["output"] = "Staged project scaffold structure (will be written immediately after approved workspace cleanup)."
+                sa["artifacts"] = {"staged": True, "template": "react_vite"}
+                shared_artifacts["pending_scaffold"] = True
+                shared_artifacts["scaffold"] = {"staged": True}
+                diff_patches.append("# Staged Project Scaffold: Base template queued for immediate application following approved workspace cleanup.")
+                patch_applied = True
+            else:
+                from app.tools.project_scaffolder import scaffold_project
+                ok, msg, created = scaffold_project(state["repo_path"], state["task_description"])
+                sa["status"] = "completed" if ok else "failed"
+                sa["output"] = msg
+                sa["artifacts"] = {"created_files": created}
+                shared_artifacts["scaffold"] = {"created_files": created}
+                diff_patches.append(f"# Scaffolded {len(created)} project files:\n" + "\n".join(f"# - {f}" for f in created))
+                patch_applied = ok
         elif sa_role == "component_specialist":
             state = coder_node(state)
             if state.get("current_diff"):

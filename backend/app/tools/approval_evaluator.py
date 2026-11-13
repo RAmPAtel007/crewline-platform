@@ -89,6 +89,12 @@ def evaluate_patch_risk(
     """
     task_lower = task_description.lower()
     if is_delete_all_request(task_description):
+        is_composite = any(k in task_lower for k in ["create", "setup", "build", "scaffold", "npm", "app", "next", "react", "fastapi", "api"])
+        if is_composite:
+            return True, (
+                "Are you sure you want to clean the workspace and set up the new project? "
+                "Human approval is required before wiping old files and writing fresh project files."
+            )
         return True, (
             "Are you sure you want to delete all files and folders in the repository? "
             "Human approval is required before permanently wiping all contents."

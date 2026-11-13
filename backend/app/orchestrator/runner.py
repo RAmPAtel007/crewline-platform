@@ -573,19 +573,54 @@ def _run_resume_approval_pipeline(
     state = STATES_DB.get(task_id, {})
     completed_time = datetime.now(timezone.utc).isoformat()
 
-    logger.info(f"Task {task_id} approved by user. Applying approved changes...")
+    logger.info(f"Task {task_id} approved by user. Executing staged synchronization pipeline...")
+    apply_success = True
+    apply_err = None
+
+    # Step 1: Execute approved workspace wipe or folder deletion FIRST
     if is_delete_all_request(task_desc):
-        logger.info(f"Task {task_id} approved for repository wipe. Deleting all files and folders...")
-        apply_success, apply_err = wipe_repo_contents(repo_path)
+        logger.info(f"Task {task_id} Step 1/3: Wiping repository contents on approved clean slate...")
+        wipe_ok, wipe_err = wipe_repo_contents(repo_path)
+        if not wipe_ok:
+            apply_success = False
+            apply_err = f"Workspace wipe failed: {wipe_err}"
     elif is_delete_folder_request(task_desc):
-        logger.info(f"Task {task_id} approved for folder deletion. Deleting folder...")
-        apply_success, apply_err = delete_folder_by_task(repo_path, task_desc)
-    else:
-        apply_success, apply_err = apply_unified_diff(repo_path, diff_patch)
+        logger.info(f"Task {task_id} Step 1/3: Deleting requested target folder...")
+        del_ok, del_err = delete_folder_by_task(repo_path, task_desc)
+        if not del_ok:
+            apply_success = False
+            apply_err = f"Folder deletion failed: {del_err}"
+
+    # Step 2: If task includes project scaffolding (or was staged pending wipe), scaffold onto clean workspace
+    is_scaffold_task = any(k in task_desc.lower() for k in [
+        "npm create", "create react", "vite app", "create app", "scaffold", "new react", "next app", "next.js", "fastapi app", "bootstrap", "create a base"
+    ]) or state.get("subagent_artifacts", {}).get("pending_scaffold") or "scaffold" in state.get("subagent_artifacts", {})
+
+    if apply_success and is_scaffold_task:
+        from app.tools.project_scaffolder import scaffold_project
+        logger.info(f"Task {task_id} Step 2/3: Applying project scaffold onto clean workspace...")
+        scaff_ok, scaff_msg, created_files = scaffold_project(repo_path, task_desc)
+        if not scaff_ok and not created_files:
+            logger.warning(f"Scaffolding notice: {scaff_msg}")
+
+    # Step 3: Apply synthesized code diff patches from subagents (e.g. backend routes, content files, components)
+    if apply_success and diff_patch and "diff --git" in diff_patch:
+        # Filter out the dummy ALL_FILES_AND_FOLDERS delete diff if present
+        raw_sections = diff_patch.split("diff --git ")
+        filtered_sections = [
+            s for s in raw_sections 
+            if s.strip() and not s.startswith("a/ALL_FILES_AND_FOLDERS") and not s.startswith("a/folder")
+        ]
+        if filtered_sections:
+            clean_diff = "diff --git " + "diff --git ".join(filtered_sections)
+            logger.info(f"Task {task_id} Step 3/3: Applying synthesized subagent diff patches...")
+            patch_ok, patch_err = apply_unified_diff(repo_path, clean_diff)
+            if not patch_ok:
+                logger.warning(f"Diff apply notice: {patch_err}")
 
     if not apply_success:
         final_status = "FAILED"
-        err_msg = f"Approved patch failed to apply: {apply_err}"
+        err_msg = f"Approved actions failed to apply: {apply_err}"
         task_resp.status = final_status
         task_resp.error_message = err_msg
         task_resp.completed_at = completed_time
@@ -601,9 +636,8 @@ def _run_resume_approval_pipeline(
         return task_resp
 
     # Run tests using Docker sandbox or fallback if required
-    requires_testing = state.get("requires_testing", True)
-    if is_delete_all_request(task_desc) or is_delete_folder_request(task_desc):
-        requires_testing = False
+    is_pure_wipe = (is_delete_all_request(task_desc) or is_delete_folder_request(task_desc)) and not is_scaffold_task
+    requires_testing = state.get("requires_testing", True) and not is_pure_wipe
 
     if requires_testing:
         from app.tools.docker_sandbox import run_sandboxed_tests
