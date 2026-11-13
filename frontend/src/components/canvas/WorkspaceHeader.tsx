@@ -93,12 +93,6 @@ export function WorkspaceHeader({
               )}
             </div>
           )}
-          {activeStatus === "CANCELLED" && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-700 text-xs font-semibold">
-              <Square className="w-3.5 h-3.5" />
-              Turn Cancelled
-            </span>
-          )}
           {activeStatus === "WAITING_APPROVAL" && (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-300 text-amber-700 text-xs font-bold animate-pulse">
               <Clock className="w-3.5 h-3.5" />
