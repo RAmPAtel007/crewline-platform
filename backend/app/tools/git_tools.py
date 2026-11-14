@@ -1,8 +1,47 @@
 import os
+import stat
 import shutil
 import subprocess
 from pathlib import Path
 from typing import Dict, Tuple, Optional
+
+
+def resolve_repo_path(repo_path: str) -> Path:
+    """
+    Robustly resolves repo_path against:
+    1. Absolute path or current working directory
+    2. Project workspace root (Crewline/)
+    3. Parent of current working directory
+    """
+    if not repo_path:
+        return Path.cwd().resolve()
+
+    p = Path(repo_path)
+    if p.is_absolute() and p.exists():
+        return p.resolve()
+
+    # Direct CWD check
+    cwd_candidate = (Path.cwd() / p).resolve()
+    if cwd_candidate.exists():
+        return cwd_candidate
+
+    # Project root check via file hierarchy: git_tools.py is in backend/app/tools/
+    # parents[3] is project root Crewline/
+    try:
+        proj_root = Path(__file__).resolve().parents[3]
+        root_candidate = (proj_root / p).resolve()
+        if root_candidate.exists():
+            return root_candidate
+    except Exception:
+        pass
+
+    # Parent directory check (e.g. if CWD is backend/)
+    parent_candidate = (Path.cwd().parent / p).resolve()
+    if parent_candidate.exists():
+        return parent_candidate
+
+    # Fallback to CWD resolution
+    return cwd_candidate
 
 
 IGNORED_DIRS = {
@@ -65,7 +104,7 @@ def strip_bom_from_repo(repo_path: Path):
 
 def ensure_git_repo(repo_path: str) -> str:
     """Ensure directory is an initialized git repository with at least one baseline commit."""
-    path = Path(repo_path).resolve()
+    path = resolve_repo_path(repo_path)
     if not path.exists():
         raise FileNotFoundError(f"Target repository path does not exist: {path}")
 
@@ -97,7 +136,7 @@ def ensure_git_repo(repo_path: str) -> str:
 
 def get_repo_files(repo_path: str, max_file_size_kb: int = 100) -> Dict[str, str]:
     """Scans repository and returns dictionary of relative_path -> file_content."""
-    path = Path(repo_path).resolve()
+    path = resolve_repo_path(repo_path)
     files_map: Dict[str, str] = {}
 
     for root, dirs, files in os.walk(path):
@@ -304,10 +343,19 @@ def apply_unified_diff(repo_path: str, patch_str: str) -> Tuple[bool, str]:
     Applies a standard unified git diff to the target repository.
     Returns (success: bool, error_message: str).
     """
-    path = Path(repo_path).resolve()
+    path = resolve_repo_path(repo_path)
     patch_str = patch_str.strip()
     if not patch_str:
         return False, "Empty diff patch received."
+
+    # Strip markdown code fences if present (e.g. ```diff or ```)
+    if "```diff" in patch_str:
+        patch_str = patch_str.replace("```diff", "")
+    if "```" in patch_str:
+        patch_str = patch_str.replace("```", "")
+    patch_str = patch_str.strip()
+    if not patch_str:
+        return False, "Empty diff patch received after stripping markdown."
 
     # Strip BOM from target files in repo before applying patch
     strip_bom_from_repo(path)
@@ -400,7 +448,7 @@ def apply_unified_diff(repo_path: str, patch_str: str) -> Tuple[bool, str]:
 
 def rollback_repo(repo_path: str, commit_sha: Optional[str] = None) -> Tuple[bool, str]:
     """Rolls back the target repository to a clean state or specific commit SHA."""
-    path = Path(repo_path).resolve()
+    path = resolve_repo_path(repo_path)
     try:
         if commit_sha:
             subprocess.run(["git", "reset", "--hard", commit_sha], cwd=str(path), capture_output=True, text=True, check=True)
@@ -414,7 +462,7 @@ def rollback_repo(repo_path: str, commit_sha: Optional[str] = None) -> Tuple[boo
 
 def get_git_diff(repo_path: str) -> str:
     """Returns current unstaged and staged diff relative to baseline."""
-    path = Path(repo_path).resolve()
+    path = resolve_repo_path(repo_path)
     try:
         proc = subprocess.run(["git", "diff", "HEAD"], cwd=str(path), capture_output=True, text=True)
         return proc.stdout.strip()
@@ -427,7 +475,7 @@ def wipe_repo_contents(repo_path: str) -> Tuple[bool, str]:
     Completely removes all files and subdirectories from repo_path except the .git directory.
     Stages the deletion with git add -A.
     """
-    path = Path(repo_path).resolve()
+    path = resolve_repo_path(repo_path)
     if not path.exists() or not path.is_dir():
         return False, f"Directory does not exist: {repo_path}"
 
@@ -437,10 +485,20 @@ def wipe_repo_contents(repo_path: str) -> Tuple[bool, str]:
             if item.name == ".git":
                 continue
             if item.is_file() or item.is_symlink():
+                try:
+                    os.chmod(item, stat.S_IWRITE)
+                except Exception:
+                    pass
                 item.unlink()
                 deleted_count += 1
             elif item.is_dir():
-                shutil.rmtree(item, ignore_errors=True)
+                def _on_rm_error(func, fpath, exc_info):
+                    try:
+                        os.chmod(fpath, stat.S_IWRITE)
+                        func(fpath)
+                    except Exception:
+                        pass
+                shutil.rmtree(item, onerror=_on_rm_error)
                 deleted_count += 1
 
         subprocess.run(["git", "add", "-A"], cwd=str(path), capture_output=True, text=True, check=True)
@@ -454,10 +512,9 @@ def delete_folder_by_task(repo_path: str, task_desc: str) -> Tuple[bool, str]:
     Locates and permanently deletes the targeted folder/directory from repo_path
     matching user prompt instructions, and stages the deletion with git add -A.
     """
-    import stat
     from app.tools.approval_evaluator import extract_folder_name_from_task
 
-    path = Path(repo_path).resolve()
+    path = resolve_repo_path(repo_path)
     if not path.exists() or not path.is_dir():
         return False, f"Target directory does not exist: {repo_path}"
 

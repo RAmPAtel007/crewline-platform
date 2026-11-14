@@ -7,7 +7,12 @@ from langchain_core.messages import SystemMessage, HumanMessage
 
 from app.orchestrator.state import CrewlineState
 from app.tools.git_tools import get_repo_files, format_files_for_prompt
-from app.tools.approval_evaluator import is_delete_all_request, is_delete_folder_request, extract_folder_name_from_task
+from app.tools.approval_evaluator import (
+    is_delete_all_request,
+    is_delete_folder_request,
+    extract_folder_name_from_task,
+    is_composite_wipe_and_create,
+)
 from app.tools.llm import get_llm_client
 from app.db.convex_client import convex_service
 from app.config import settings
@@ -278,45 +283,203 @@ def detect_heuristic_archetype(task_desc: str) -> Tuple[str, bool, bool, bool, s
             ],
         )
 
-    # 2. Composite Multi-Depth Dynamic Streams: Wipe + Animal Essay/Text File + React School project
-    has_wipe_kw = bool(re.search(r"\b(delete\s+all|wipe|clean\s+workspace|empty\s+this\s+folder)\b", t))
-    has_animal_kw = bool(re.search(r"\b(lion|tiger|owl|animal|essay|txt|text\s+file)\b", t))
-    has_react_kw = any(k in t for k in ["react", "school", "dashboard and nav", "navbar", "vite", "scaffold"])
+    # 2. Composite Multi-Depth Dynamic Streams: Wipe + Creation (e.g. Wonders of the World + HTML + Calculator, Animals + React, Scaffolding, etc.)
+    if is_composite_wipe_and_create(task_desc):
+        # Case A: Wonders of the World + HTML + CSS + Calculator Showcase
+        is_wonders_showcase = any(k in t for k in ["wonder", "wonders", "world", "monument", "pyramid", "taj mahal", "colosseum"])
+        is_calculator_req = any(k in t for k in ["calculator", "calc", "arithmetic", "math"])
+        is_html_req = any(k in t for k in ["html", "css", "web page", "webpage", "website", "page"])
 
-    if has_wipe_kw and (has_animal_kw or has_react_kw):
+        if is_wonders_showcase or (is_html_req and is_calculator_req):
+            plan_msg = (
+                "Hierarchical Multi-Depth DAG: Independent parallel tracks for Workspace Management (approval gated), "
+                "Top 8 Wonders of the World Research & Visual Assets, Responsive Presentation UI, and Integrated Interactive Calculator."
+            )
+            return (
+                "feature_engineering",
+                True,
+                False,  # Client-side HTML/JS showcase does not require pytest sandbox
+                True,
+                plan_msg,
+                [
+                    # Stream 1: Workspace Management Track (Depth 1)
+                    {
+                        "id": "agent_workspace",
+                        "name": "Workspace Cleanup Specialist",
+                        "role": "code_specialist",
+                        "goal": "Clean and wipe all files from target workspace upon human confirmation.",
+                        "stream_id": "stream_workspace",
+                        "stream_title": "Workspace Management Track",
+                        "depth": 1,
+                        "depends_on": [],
+                        "status": "pending",
+                        "output": None,
+                        "artifacts": {},
+                    },
+                    # Stream 2: Wonders Knowledge & Assets Track (Depth 1 -> 2)
+                    {
+                        "id": "agent_wonders_research",
+                        "name": "Wonders Research Specialist",
+                        "role": "research_specialist",
+                        "goal": "Gather historical facts, locations, and descriptions for the Top 8 Wonders of the World.",
+                        "stream_id": "stream_wonders",
+                        "stream_title": "Wonders Knowledge Track",
+                        "depth": 1,
+                        "depends_on": [],
+                        "status": "pending",
+                        "output": None,
+                        "artifacts": {},
+                    },
+                    {
+                        "id": "agent_wonders_assets",
+                        "name": "Asset & Media Specialist",
+                        "role": "asset_specialist",
+                        "goal": "Acquire and verify high-resolution photographic media for each of the Top 8 Wonders.",
+                        "stream_id": "stream_wonders",
+                        "stream_title": "Wonders Knowledge Track",
+                        "depth": 2,
+                        "depends_on": ["agent_wonders_research"],
+                        "status": "pending",
+                        "output": None,
+                        "artifacts": {},
+                    },
+                    # Stream 3: Responsive Presentation & UI Track (Depth 2)
+                    {
+                        "id": "agent_wonders_ui",
+                        "name": "Frontend UI Specialist",
+                        "role": "frontend_specialist",
+                        "goal": "Construct modern responsive HTML with sleek CSS grid cards and typography showcasing the Top 8 Wonders.",
+                        "stream_id": "stream_presentation",
+                        "stream_title": "Showcase Presentation Track",
+                        "depth": 2,
+                        "depends_on": ["agent_wonders_research", "agent_wonders_assets"],
+                        "status": "pending",
+                        "output": None,
+                        "artifacts": {},
+                    },
+                    # Stream 4: Interactive Calculator Component Track (Depth 2)
+                    {
+                        "id": "agent_calculator",
+                        "name": "Calculator Component Specialist",
+                        "role": "component_specialist",
+                        "goal": "Implement interactive arithmetic and standard calculator positioned directly beneath the Wonders section.",
+                        "stream_id": "stream_calculator",
+                        "stream_title": "Interactive Tools Track",
+                        "depth": 2,
+                        "depends_on": ["agent_wonders_ui"],
+                        "status": "pending",
+                        "output": None,
+                        "artifacts": {},
+                    },
+                ],
+            )
+
+        # Case B: Wildlife Knowledge Dossier + React Application
+        has_animal_kw = bool(re.search(r"\b(lion|tiger|owl|animal|essay|txt|text\s+file)\b", t))
+        has_react_kw = any(k in t for k in ["react", "school", "dashboard and nav", "navbar", "vite", "scaffold"])
+
+        if has_animal_kw or has_react_kw:
+            plan_msg = (
+                "Hierarchical Multi-Depth DAG: Independent parallel tracks for Workspace Management (approval gated), "
+                "Animal Research dossier, and React Application development."
+            )
+            return (
+                "feature_engineering",
+                True,
+                True,
+                True,
+                plan_msg,
+                [
+                    # Stream 1: Workspace Management (Depth 1)
+                    {
+                        "id": "agent_workspace",
+                        "name": "Workspace Cleanup Specialist",
+                        "role": "code_specialist",
+                        "goal": "Clean and wipe all files from target workspace upon human confirmation.",
+                        "stream_id": "stream_workspace",
+                        "stream_title": "Workspace Management Track",
+                        "depth": 1,
+                        "depends_on": [],
+                        "status": "pending",
+                        "output": None,
+                        "artifacts": {},
+                    },
+                    # Stream 2: Animal Knowledge (Depth 1 -> 2)
+                    {
+                        "id": "agent_animal_research",
+                        "name": "Wildlife Research Specialist",
+                        "role": "research_specialist",
+                        "goal": "Gather comprehensive facts and traits for lion, tiger, and owl.",
+                        "stream_id": "stream_animals",
+                        "stream_title": "Wildlife Knowledge Track",
+                        "depth": 1,
+                        "depends_on": [],
+                        "status": "pending",
+                        "output": None,
+                        "artifacts": {},
+                    },
+                    {
+                        "id": "agent_animal_writer",
+                        "name": "Wildlife Content Specialist",
+                        "role": "writer_specialist",
+                        "goal": "Compile and draft animal dossier into target text file.",
+                        "stream_id": "stream_animals",
+                        "stream_title": "Wildlife Knowledge Track",
+                        "depth": 2,
+                        "depends_on": ["agent_animal_research"],
+                        "status": "pending",
+                        "output": None,
+                        "artifacts": {},
+                    },
+                    # Stream 3: React School Portal (Depth 1 -> 2)
+                    {
+                        "id": "agent_react_scaffold",
+                        "name": "Project Scaffolder Specialist",
+                        "role": "scaffold_specialist",
+                        "goal": "Scaffold React project boilerplate, configurations, and core dependencies.",
+                        "stream_id": "stream_react_school",
+                        "stream_title": "React Application Track",
+                        "depth": 1,
+                        "depends_on": [],
+                        "status": "pending",
+                        "output": None,
+                        "artifacts": {},
+                    },
+                    {
+                        "id": "agent_school_dashboard",
+                        "name": "School Dashboard & Nav Specialist",
+                        "role": "component_specialist",
+                        "goal": "Construct navigation bar and responsive school directory dashboard.",
+                        "stream_id": "stream_react_school",
+                        "stream_title": "React Application Track",
+                        "depth": 2,
+                        "depends_on": ["agent_react_scaffold"],
+                        "status": "pending",
+                        "output": None,
+                        "artifacts": {},
+                    },
+                ],
+            )
+
+        # Case C: General Composite Wipe + Project Scaffolding
         plan_msg = (
             "Hierarchical Multi-Depth DAG: Independent parallel tracks for Workspace Management (approval gated), "
-            "Animal Research dossier, and React Application development."
+            f"Project Architecture, and Feature Implementation for: {task_desc}"
         )
         return (
-            "feature_engineering",
+            "scaffold_project",
             True,
             True,
             True,
             plan_msg,
             [
-                # Stream 1: Workspace Management (Depth 1)
                 {
                     "id": "agent_workspace",
                     "name": "Workspace Cleanup Specialist",
                     "role": "code_specialist",
                     "goal": "Clean and wipe all files from target workspace upon human confirmation.",
                     "stream_id": "stream_workspace",
-                    "stream_title": "Workspace Management Track",
-                    "depth": 1,
-                    "depends_on": [],
-                    "status": "pending",
-                    "output": None,
-                    "artifacts": {},
-                },
-                # Stream 2: Animal Knowledge (Depth 1 -> 2)
-                {
-                    "id": "agent_animal_research",
-                    "name": "Wildlife Research Specialist",
-                    "role": "research_specialist",
-                    "goal": "Gather comprehensive facts and traits for lion, tiger, and owl.",
-                    "stream_id": "stream_animals",
-                    "stream_title": "Wildlife Knowledge Track",
+                    "stream_title": "Workspace Track",
                     "depth": 1,
                     "depends_on": [],
                     "status": "pending",
@@ -324,26 +487,12 @@ def detect_heuristic_archetype(task_desc: str) -> Tuple[str, bool, bool, bool, s
                     "artifacts": {},
                 },
                 {
-                    "id": "agent_animal_writer",
-                    "name": "Wildlife Content Specialist",
-                    "role": "writer_specialist",
-                    "goal": "Compile and draft animal dossier into target text file.",
-                    "stream_id": "stream_animals",
-                    "stream_title": "Wildlife Knowledge Track",
-                    "depth": 2,
-                    "depends_on": ["agent_animal_research"],
-                    "status": "pending",
-                    "output": None,
-                    "artifacts": {},
-                },
-                # Stream 3: React School Portal (Depth 1 -> 2)
-                {
-                    "id": "agent_react_scaffold",
+                    "id": "agent_scaffold",
                     "name": "Project Scaffolder Specialist",
                     "role": "scaffold_specialist",
-                    "goal": "Scaffold React project boilerplate, configurations, and core dependencies.",
-                    "stream_id": "stream_react_school",
-                    "stream_title": "React Application Track",
+                    "goal": f"Scaffold project structure, entry points, and configs for: {task_desc}",
+                    "stream_id": "stream_scaffold",
+                    "stream_title": "Scaffolding Track",
                     "depth": 1,
                     "depends_on": [],
                     "status": "pending",
@@ -351,14 +500,14 @@ def detect_heuristic_archetype(task_desc: str) -> Tuple[str, bool, bool, bool, s
                     "artifacts": {},
                 },
                 {
-                    "id": "agent_school_dashboard",
-                    "name": "School Dashboard & Nav Specialist",
+                    "id": "agent_components",
+                    "name": "Component & App Specialist",
                     "role": "component_specialist",
-                    "goal": "Construct navigation bar and responsive school directory dashboard.",
-                    "stream_id": "stream_react_school",
-                    "stream_title": "React Application Track",
+                    "goal": f"Implement interactive components, application logic, and styling for: {task_desc}",
+                    "stream_id": "stream_scaffold",
+                    "stream_title": "Scaffolding Track",
                     "depth": 2,
-                    "depends_on": ["agent_react_scaffold"],
+                    "depends_on": ["agent_scaffold"],
                     "status": "pending",
                     "output": None,
                     "artifacts": {},

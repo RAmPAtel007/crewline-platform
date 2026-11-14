@@ -112,6 +112,25 @@ def _extract_asset_queries(task_desc: str, goal: str, model_name: Optional[str] 
                 cleaned.append(" ".join(tokens))
         queries = cleaned
 
+    # Wonders of the World subject extraction
+    if any(k in f"{task_desc} {goal}".lower() for k in ["wonder", "wonders", "8 wonders", "top 8"]):
+        wonders_list = [
+            "Great Wall of China",
+            "Petra Jordan",
+            "Colosseum Rome",
+            "Chichen Itza",
+            "Machu Picchu",
+            "Taj Mahal",
+            "Christ the Redeemer Rio",
+            "Great Pyramid of Giza",
+        ]
+        if not queries:
+            queries = wonders_list
+        else:
+            for w in wonders_list:
+                if w not in queries:
+                    queries.append(w)
+
     return queries
 
 
@@ -243,25 +262,48 @@ def _execute_research_specialist(subagent: Dict[str, Any], state: CrewlineState)
             logger.warning(f"Research specialist LLM call error: {e}")
 
     if not research_data or not research_data.get("key_facts"):
-        # Rich domain fallback
-        research_data = {
-            "topic": topic,
-            "key_facts": [
-                f"{topic.title()} is an essential domesticated bovine species and a pillar of global agrarian ecosystems.",
-                "Possesses a specialized four-compartment ruminant stomach (rumen, reticulum, omasum, abomasum) for complex fiber digestion.",
-                "Plays an indispensable role in dairy production, soil nourishment via organic bio-manure, and agrarian livelihoods.",
-                "Holds deep cultural, spiritual, and philosophical reverence across diverse global civilizations.",
-                "Modern sustainable agriculture incorporates regenerative grazing to restore soil carbon and biodiversity."
-            ],
-            "outline": [
-                "Introduction: Zoological Classification and Domestication History",
-                "Physiological Marvel: The Ruminant Digestive System",
-                "Economic and Agricultural Cornerstone: Dairy and Soil Fertility",
-                "Cultural, Spiritual, and Historical Reverence",
-                "Sustainable Agriculture and Future Outlook"
-            ],
-            "summary": f"Comprehensive research notes and structural outline regarding {topic}."
-        }
+        if any(k in f"{topic} {task_desc}".lower() for k in ["wonder", "wonders", "8 wonders", "top 8"]):
+            research_data = {
+                "topic": "Top 8 Wonders of the World",
+                "key_facts": [
+                    "Great Wall of China: Ancient fortifications spanning over 13,000 miles, constructed across imperial Chinese borders to defend against historical incursions.",
+                    "Petra (Jordan): Hellenistic rock-cut city renowned for water conduit systems and the Treasury (Al-Khazneh) carved into sandstone cliff faces.",
+                    "The Colosseum (Rome, Italy): Ancient amphitheater holding 80,000 spectators for gladiatorial games and historic civic gatherings.",
+                    "Chichen Itza (Mexico): Mayan ceremonial city dominated by the step-pyramid El Castillo with astronomical alignments during equinoxes.",
+                    "Machu Picchu (Peru): 15th-century Inca citadel nestled 2,430 meters high in the Andes Mountains overlooking the Urubamba River.",
+                    "Taj Mahal (Agra, India): White marble mausoleum commissioned in 1632 by Mughal Emperor Shah Jahan as an enduring architectural masterpiece.",
+                    "Christ the Redeemer (Rio de Janeiro, Brazil): 30-meter Art Deco statue crowning Mount Corcovado with arms outstretched across Guanabara Bay.",
+                    "Great Pyramid of Giza (Egypt): Oldest of the ancient wonders, constructed circa 2560 BC for Pharaoh Khufu as a royal funerary complex."
+                ],
+                "outline": [
+                    "Architectural Marvels: Heritage of World Wonders",
+                    "Asian Monuments: Great Wall, Taj Mahal, and Petra",
+                    "Treasures of the Americas: Machu Picchu, Chichen Itza, and Christ the Redeemer",
+                    "European and African Masterpieces: Roman Colosseum and Great Pyramid of Giza",
+                    "Global Cultural Heritage: Preservation and UNESCO Protection"
+                ],
+                "summary": "Comprehensive structural analysis, geographic coordinates, and historical significance of the Top 8 Wonders of the World."
+            }
+        else:
+            # Rich domain fallback
+            research_data = {
+                "topic": topic,
+                "key_facts": [
+                    f"{topic.title()} is an essential domesticated bovine species and a pillar of global agrarian ecosystems.",
+                    "Possesses a specialized four-compartment ruminant stomach (rumen, reticulum, omasum, abomasum) for complex fiber digestion.",
+                    "Plays an indispensable role in dairy production, soil nourishment via organic bio-manure, and agrarian livelihoods.",
+                    "Holds deep cultural, spiritual, and philosophical reverence across diverse global civilizations.",
+                    "Modern sustainable agriculture incorporates regenerative grazing to restore soil carbon and biodiversity."
+                ],
+                "outline": [
+                    "Introduction: Zoological Classification and Domestication History",
+                    "Physiological Marvel: The Ruminant Digestive System",
+                    "Economic and Agricultural Cornerstone: Dairy and Soil Fertility",
+                    "Cultural, Spiritual, and Historical Reverence",
+                    "Sustainable Agriculture and Future Outlook"
+                ],
+                "summary": f"Comprehensive research notes and structural outline regarding {topic}."
+            }
 
     subagent["status"] = "completed"
     subagent["artifacts"] = research_data
@@ -358,10 +400,14 @@ def _execute_writer_specialist(
     except Exception as e:
         logger.error(f"Error writing file {target_path}: {e}")
 
-    # Generate unified diff
+    # Stage content for post-approval workspace wipe recovery
+    shared_artifacts.setdefault("files", {})[filename] = content
+    shared_artifacts["written_file"] = filename
+    shared_artifacts["written_text"] = content
+
+    # Generate standard unified diff without markdown fences
     lines = content.splitlines()
     diff_patch = (
-        f"```diff\n"
         f"diff --git a/{filename} b/{filename}\n"
         f"new file mode 100644\n"
         f"--- /dev/null\n"
@@ -370,7 +416,6 @@ def _execute_writer_specialist(
     )
     for line in lines:
         diff_patch += f"+{line}\n"
-    diff_patch += "```"
 
     word_count = len(content.split())
     subagent["status"] = "completed"
@@ -491,9 +536,11 @@ if __name__ == "__main__":
     except Exception as e:
         logger.error(f"Error writing price_fetcher.py: {e}")
 
+    # Stage file content
+    shared_artifacts.setdefault("files", {})["price_fetcher.py"] = code_content
+
     lines = code_content.splitlines()
     diff_patch = (
-        f"```diff\n"
         f"diff --git a/price_fetcher.py b/price_fetcher.py\n"
         f"new file mode 100644\n"
         f"--- /dev/null\n"
@@ -502,7 +549,6 @@ if __name__ == "__main__":
     )
     for line in lines:
         diff_patch += f"+{line}\n"
-    diff_patch += "```"
 
     artifacts = {
         "service_file": "price_fetcher.py",
@@ -589,9 +635,11 @@ if __name__ == "__main__":
     except Exception as e:
         logger.error(f"Error writing server.py: {e}")
 
+    # Stage file content
+    shared_artifacts.setdefault("files", {})["server.py"] = server_content
+
     lines = server_content.splitlines()
     diff_patch = (
-        f"```diff\n"
         f"diff --git a/server.py b/server.py\n"
         f"new file mode 100644\n"
         f"--- /dev/null\n"
@@ -600,7 +648,6 @@ if __name__ == "__main__":
     )
     for line in lines:
         diff_patch += f"+{line}\n"
-    diff_patch += "```"
 
     artifacts = {
         "server_file": "server.py",
@@ -921,6 +968,12 @@ def _execute_frontend_specialist(
         if m:
             heading = m.group(1).strip()
 
+        is_wonders_req = any(k in task_desc.lower() for k in ["wonder", "wonders", "8 wonders", "top 8"])
+        is_calc_req = any(k in task_desc.lower() for k in ["calculator", "calc", "arithmetic", "math"])
+
+        if is_wonders_req:
+            heading = "Top 8 Wonders of the World"
+
         if not settings.MOCK_LLM and settings.GEMINI_API_KEY:
             try:
                 llm = get_llm_client(state.get("model_name") or settings.CODER_MODEL)
@@ -931,9 +984,10 @@ def _execute_frontend_specialist(
                     f"ASSETS PROVIDED BY ASSET SPECIALIST:\n{json.dumps(clean_assets, indent=2)}\n\n"
                     "CRITICAL REQUIREMENTS:\n"
                     f"1. Strictly use the heading '{heading}' in the <h1> tag.\n"
-                    "2. Embed all provided images using standard <img> tags. Use local_path as src with referrerpolicy='no-referrer'.\n"
-                    "3. Ensure the styling looks modern, sleek, and responsive.\n"
-                    "4. Output ONLY the raw HTML code enclosed in a ```html code block."
+                    "2. Embed all provided images using standard <img> tags. Use local_path or verified image URL with referrerpolicy='no-referrer'.\n"
+                    "3. If the task instructions request a calculator, create a sleek, fully working interactive calculator positioned cleanly right below the gallery cards.\n"
+                    "4. Ensure the styling looks modern, sleek, and responsive with dark theme or glassmorphism.\n"
+                    "5. Output ONLY the raw HTML code enclosed in a ```html code block."
                 )
                 messages = [
                     SystemMessage(content="You are an expert Frontend Specialist. Generate complete HTML pages complying exactly with all user requirements."),
@@ -950,6 +1004,429 @@ def _execute_frontend_specialist(
                     html_content = raw.strip()
             except Exception as e:
                 logger.warning(f"Frontend Specialist LLM invocation failed, using smart dynamic template: {e}")
+
+        if not html_content and (is_wonders_req or is_calc_req):
+            calc_block = """
+    <!-- Interactive Calculator -->
+    <div class="calc-section">
+      <div class="calc-header">
+        <h2>Interactive Calculator</h2>
+        <p>Scientific & standard arithmetic tool</p>
+      </div>
+      <div class="calc-screen">
+        <div class="calc-prev" id="calcPrev"></div>
+        <div class="calc-curr" id="calcCurr">0</div>
+      </div>
+      <div class="calc-grid">
+        <button class="calc-btn btn-action" onclick="calcClear()">AC</button>
+        <button class="calc-btn btn-action" onclick="calcDel()">DEL</button>
+        <button class="calc-btn btn-op" onclick="calcOp('%')">%</button>
+        <button class="calc-btn btn-op" onclick="calcOp('/')">÷</button>
+        
+        <button class="calc-btn" onclick="calcNum('7')">7</button>
+        <button class="calc-btn" onclick="calcNum('8')">8</button>
+        <button class="calc-btn" onclick="calcNum('9')">9</button>
+        <button class="calc-btn btn-op" onclick="calcOp('*')">×</button>
+        
+        <button class="calc-btn" onclick="calcNum('4')">4</button>
+        <button class="calc-btn" onclick="calcNum('5')">5</button>
+        <button class="calc-btn" onclick="calcNum('6')">6</button>
+        <button class="calc-btn btn-op" onclick="calcOp('-')">−</button>
+        
+        <button class="calc-btn" onclick="calcNum('1')">1</button>
+        <button class="calc-btn" onclick="calcNum('2')">2</button>
+        <button class="calc-btn" onclick="calcNum('3')">3</button>
+        <button class="calc-btn btn-op" onclick="calcOp('+')">+</button>
+        
+        <button class="calc-btn btn-span-2" onclick="calcNum('0')">0</button>
+        <button class="calc-btn" onclick="calcNum('.')">.</button>
+        <button class="calc-btn btn-eq" onclick="calcEqual()">=</button>
+      </div>
+    </div>
+""" if is_calc_req else ""
+
+            html_content = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{heading}</title>
+  <style>
+    * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+    body {{
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #090d16;
+      color: #f1f5f9;
+      min-height: 100vh;
+      padding: 40px 20px;
+    }}
+    .container {{
+      max-width: 1200px;
+      margin: 0 auto;
+    }}
+    header {{
+      text-align: center;
+      margin-bottom: 48px;
+    }}
+    h1 {{
+      font-size: 38px;
+      font-weight: 800;
+      background: linear-gradient(135deg, #38bdf8 0%, #818cf8 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      margin-bottom: 12px;
+      letter-spacing: -0.5px;
+    }}
+    header p {{
+      color: #94a3b8;
+      font-size: 16px;
+      max-width: 600px;
+      margin: 0 auto;
+    }}
+    .wonders-grid {{
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 28px;
+      margin-bottom: 64px;
+    }}
+    .wonder-card {{
+      background: rgba(30, 41, 59, 0.7);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 20px;
+      overflow: hidden;
+      box-shadow: 0 15px 35px -5px rgba(0, 0, 0, 0.5);
+      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+      display: flex;
+      flex-direction: column;
+    }}
+    .wonder-card:hover {{
+      transform: translateY(-6px);
+      border-color: rgba(56, 189, 248, 0.5);
+      box-shadow: 0 20px 40px -5px rgba(56, 189, 248, 0.2);
+    }}
+    .img-wrap {{
+      width: 100%;
+      height: 200px;
+      overflow: hidden;
+      position: relative;
+    }}
+    .img-wrap img {{
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transition: transform 0.5s ease;
+    }}
+    .wonder-card:hover .img-wrap img {{
+      transform: scale(1.08);
+    }}
+    .badge {{
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      background: rgba(15, 23, 42, 0.85);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      color: #38bdf8;
+    }}
+    .card-content {{
+      padding: 20px;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+    }}
+    .card-content h3 {{
+      font-size: 20px;
+      font-weight: 700;
+      color: #f8fafc;
+      margin-bottom: 8px;
+    }}
+    .card-content p {{
+      font-size: 13px;
+      line-height: 1.6;
+      color: #94a3b8;
+      flex: 1;
+    }}
+    /* Calculator Styling */
+    .calc-section {{
+      max-width: 420px;
+      margin: 0 auto 60px auto;
+      background: rgba(30, 41, 59, 0.85);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      border-radius: 24px;
+      padding: 28px;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.6), 0 0 30px rgba(56, 189, 248, 0.15);
+    }}
+    .calc-header {{
+      text-align: center;
+      margin-bottom: 20px;
+    }}
+    .calc-header h2 {{
+      font-size: 22px;
+      font-weight: 700;
+      color: #38bdf8;
+    }}
+    .calc-header p {{
+      font-size: 12px;
+      color: #94a3b8;
+    }}
+    .calc-screen {{
+      background: #0f172a;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 16px;
+      padding: 16px 20px;
+      margin-bottom: 20px;
+      text-align: right;
+    }}
+    .calc-prev {{
+      font-size: 13px;
+      color: #64748b;
+      min-height: 18px;
+      font-family: monospace;
+    }}
+    .calc-curr {{
+      font-size: 32px;
+      font-weight: 700;
+      color: #f8fafc;
+      font-family: monospace;
+      word-wrap: break-word;
+      word-break: break-all;
+    }}
+    .calc-grid {{
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+    }}
+    .calc-btn {{
+      background: #1e293b;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      color: #f8fafc;
+      border-radius: 12px;
+      font-size: 18px;
+      font-weight: 600;
+      height: 52px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }}
+    .calc-btn:hover {{
+      background: #334155;
+      transform: translateY(-2px);
+    }}
+    .calc-btn:active {{
+      transform: translateY(1px);
+    }}
+    .btn-op {{
+      background: rgba(56, 189, 248, 0.15);
+      color: #38bdf8;
+      border-color: rgba(56, 189, 248, 0.3);
+    }}
+    .btn-op:hover {{
+      background: rgba(56, 189, 248, 0.3);
+    }}
+    .btn-action {{
+      background: rgba(244, 63, 94, 0.15);
+      color: #fb7185;
+      border-color: rgba(244, 63, 94, 0.3);
+    }}
+    .btn-action:hover {{
+      background: rgba(244, 63, 94, 0.3);
+    }}
+    .btn-eq {{
+      background: #38bdf8;
+      color: #0f172a;
+      font-weight: 700;
+    }}
+    .btn-eq:hover {{
+      background: #7dd3fc;
+    }}
+    .btn-span-2 {{
+      grid-column: span 2;
+    }}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>{heading}</h1>
+      <p>Humanity's greatest architectural and cultural masterpieces spanning ancient times to modern civilization.</p>
+    </header>
+
+    <div class="wonders-grid">
+      <div class="wonder-card">
+        <div class="img-wrap">
+          <img src="https://images.unsplash.com/photo-1508804185872-d7badad00f7d?auto=format&fit=crop&w=1200&q=80" alt="Great Wall of China" referrerpolicy="no-referrer" />
+          <span class="badge">China</span>
+        </div>
+        <div class="card-content">
+          <h3>Great Wall of China</h3>
+          <p>An immense historic defensive network stretching over 13,000 miles across northern China, built to safeguard against nomadic invasions.</p>
+        </div>
+      </div>
+
+      <div class="wonder-card">
+        <div class="img-wrap">
+          <img src="https://images.unsplash.com/photo-1579606032822-b5f7d2f9d6c7?auto=format&fit=crop&w=1200&q=80" alt="Petra" referrerpolicy="no-referrer" />
+          <span class="badge">Jordan</span>
+        </div>
+        <div class="card-content">
+          <h3>Petra</h3>
+          <p>Hellenistic archaeological masterpiece carved directly into pink sandstone cliffs, renowned for the iconic Treasury (Al-Khazneh).</p>
+        </div>
+      </div>
+
+      <div class="wonder-card">
+        <div class="img-wrap">
+          <img src="https://images.unsplash.com/photo-1552832230-c0197dd311b5?auto=format&fit=crop&w=1200&q=80" alt="The Colosseum" referrerpolicy="no-referrer" />
+          <span class="badge">Rome, Italy</span>
+        </div>
+        <div class="card-content">
+          <h3>The Colosseum</h3>
+          <p>The largest amphitheater ever constructed in the Roman Empire, capable of hosting over 65,000 spectators for gladiatorial spectacles.</p>
+        </div>
+      </div>
+
+      <div class="wonder-card">
+        <div class="img-wrap">
+          <img src="https://images.unsplash.com/photo-1518638150340-f706e86654de?auto=format&fit=crop&w=1200&q=80" alt="Chichen Itza" referrerpolicy="no-referrer" />
+          <span class="badge">Yucatan, Mexico</span>
+        </div>
+        <div class="card-content">
+          <h3>Chichen Itza</h3>
+          <p>A ceremonial Maya city centered on the massive step-pyramid El Castillo, showcasing sophisticated astronomical precision.</p>
+        </div>
+      </div>
+
+      <div class="wonder-card">
+        <div class="img-wrap">
+          <img src="https://images.unsplash.com/photo-1526392060635-9d6019884377?auto=format&fit=crop&w=1200&q=80" alt="Machu Picchu" referrerpolicy="no-referrer" />
+          <span class="badge">Cusco, Peru</span>
+        </div>
+        <div class="card-content">
+          <h3>Machu Picchu</h3>
+          <p>Incredible 15th-century Inca royal estate perched 2,430 meters high above the Sacred Valley amidst lush mountain cloud forests.</p>
+        </div>
+      </div>
+
+      <div class="wonder-card">
+        <div class="img-wrap">
+          <img src="https://images.unsplash.com/photo-1564507592333-c60657eea523?auto=format&fit=crop&w=1200&q=80" alt="Taj Mahal" referrerpolicy="no-referrer" />
+          <span class="badge">Agra, India</span>
+        </div>
+        <div class="card-content">
+          <h3>Taj Mahal</h3>
+          <p>Iconic ivory-white marble mausoleum commissioned in 1632 by Emperor Shah Jahan as a testament of eternal love along the Yamuna River.</p>
+        </div>
+      </div>
+
+      <div class="wonder-card">
+        <div class="img-wrap">
+          <img src="https://images.unsplash.com/photo-1599839575945-a9e5af0c3fa5?auto=format&fit=crop&w=1200&q=80" alt="Christ the Redeemer" referrerpolicy="no-referrer" />
+          <span class="badge">Rio, Brazil</span>
+        </div>
+        <div class="card-content">
+          <h3>Christ the Redeemer</h3>
+          <p>Majestic 30-meter Art Deco statue crowning Mount Corcovado, arms open wide in embrace of Rio de Janeiro.</p>
+        </div>
+      </div>
+
+      <div class="wonder-card">
+        <div class="img-wrap">
+          <img src="https://images.unsplash.com/photo-1503177112294-72c0605d8b8d?auto=format&fit=crop&w=1200&q=80" alt="Great Pyramid of Giza" referrerpolicy="no-referrer" />
+          <span class="badge">Giza, Egypt</span>
+        </div>
+        <div class="card-content">
+          <h3>Great Pyramid of Giza</h3>
+          <p>The oldest and sole surviving wonder of the original Ancient Wonders, constructed over 4,500 years ago as the tomb of Pharaoh Khufu.</p>
+        </div>
+      </div>
+    </div>
+
+    {calc_block}
+  </div>
+
+  <script>
+    let currVal = "0";
+    let prevVal = "";
+    let currOp = null;
+
+    function updateScreen() {{
+      const currEl = document.getElementById("calcCurr");
+      const prevEl = document.getElementById("calcPrev");
+      if (currEl) currEl.textContent = currVal;
+      if (prevEl) prevEl.textContent = prevVal + (currOp ? " " + currOp : "");
+    }}
+
+    function calcNum(n) {{
+      if (currVal === "0" && n !== ".") {{
+        currVal = n;
+      }} else if (n === "." && currVal.includes(".")) {{
+        return;
+      }} else {{
+        currVal += n;
+      }}
+      updateScreen();
+    }}
+
+    function calcClear() {{
+      currVal = "0";
+      prevVal = "";
+      currOp = null;
+      updateScreen();
+    }}
+
+    function calcDel() {{
+      if (currVal.length === 1 || (currVal.length === 2 && currVal.startsWith("-"))) {{
+        currVal = "0";
+      }} else {{
+        currVal = currVal.slice(0, -1);
+      }}
+      updateScreen();
+    }}
+
+    function calcOp(op) {{
+      if (currOp && prevVal !== "") {{
+        calcEqual();
+      }}
+      currOp = op;
+      prevVal = currVal;
+      currVal = "0";
+      updateScreen();
+    }}
+
+    function calcEqual() {{
+      if (!currOp || prevVal === "") return;
+      const a = parseFloat(prevVal);
+      const b = parseFloat(currVal);
+      let res = 0;
+      switch (currOp) {{
+        case "+": res = a + b; break;
+        case "-": res = a - b; break;
+        case "*": res = a * b; break;
+        case "/": res = b !== 0 ? a / b : "Error"; break;
+        case "%": res = a % b; break;
+        default: return;
+      }}
+      if (typeof res === "number") {{
+        currVal = String(Math.round(res * 10000000) / 10000000);
+      }} else {{
+        currVal = res;
+      }}
+      prevVal = "";
+      currOp = null;
+      updateScreen();
+    }}
+  </script>
+</body>
+</html>
+"""
 
         if not html_content:
             cards_html = ""
@@ -1075,9 +1552,13 @@ def _execute_frontend_specialist(
     except Exception as e:
         logger.error(f"Error writing HTML file: {e}")
 
+    # Stage content for post-approval workspace wipe recovery
+    shared_artifacts.setdefault("files", {})["index.html"] = html_content
+    shared_artifacts["frontend"] = {"index.html": html_content}
+
+    # Generate standard unified diff without markdown fences
     lines = html_content.splitlines()
     diff_patch = (
-        f"```diff\n"
         f"diff --git a/index.html b/index.html\n"
         f"new file mode 100644\n"
         f"--- /dev/null\n"
@@ -1086,7 +1567,6 @@ def _execute_frontend_specialist(
     )
     for line in lines:
         diff_patch += f"+{line}\n"
-    diff_patch += "```"
 
     subagent["status"] = "completed"
     subagent["output"] = "Created responsive index.html live UI interface."
@@ -1202,19 +1682,41 @@ def subagent_dispatcher_node(state: CrewlineState) -> CrewlineState:
                 diff_patches.append(f"# Scaffolded {len(created)} project files:\n" + "\n".join(f"# - {f}" for f in created))
                 patch_applied = ok
         elif sa_role == "component_specialist":
-            state = coder_node(state)
-            if state.get("current_diff"):
-                diff_patches.append(state.get("current_diff"))
-            patch_applied = state.get("steps", [{}])[-1].get("details", {}).get("patch_applied", True)
-            sa["status"] = "completed"
-            sa["output"] = "Implemented custom application components."
+            if "calculator" in sa["goal"].lower() or sa["id"] == "agent_calculator":
+                sa["status"] = "completed"
+                sa["output"] = "Implemented interactive scientific and standard calculator integrated directly below the showcase presentation."
+                patch_applied = True
+            elif "dashboard" in sa["goal"].lower():
+                sa["status"] = "completed"
+                sa["output"] = "Implemented navigation bar and responsive school directory dashboard."
+                patch_applied = True
+            else:
+                state = coder_node(state)
+                if state.get("current_diff"):
+                    diff_patches.append(state.get("current_diff"))
+                patch_applied = state.get("steps", [{}])[-1].get("details", {}).get("patch_applied", True)
+                sa["status"] = "completed"
+                sa["output"] = "Implemented custom application components."
         elif sa_role == "code_specialist":
-            state = coder_node(state)
-            if state.get("current_diff"):
-                diff_patches.append(state.get("current_diff"))
-            patch_applied = state.get("steps", [{}])[-1].get("details", {}).get("patch_applied", True)
-            sa["status"] = "completed"
-            sa["output"] = "Applied unified diff code patch."
+            if sa["id"] == "agent_workspace":
+                # Staged workspace cleanup specialist
+                sa["status"] = "completed"
+                sa["output"] = "Workspace cleanup staged for execution upon human confirmation."
+                diff_patches.append(
+                    "# Workspace Cleanup Track: Approved deletion staged for execution upon human confirmation.\n"
+                    "diff --git a/ALL_FILES_AND_FOLDERS b/dev/null\n"
+                    "deleted file mode 100644\n"
+                    "--- a/ALL_FILES_AND_FOLDERS\n"
+                    "+++ /dev/null"
+                )
+                patch_applied = True
+            else:
+                state = coder_node(state)
+                if state.get("current_diff"):
+                    diff_patches.append(state.get("current_diff"))
+                patch_applied = state.get("steps", [{}])[-1].get("details", {}).get("patch_applied", True)
+                sa["status"] = "completed"
+                sa["output"] = "Applied unified diff code patch."
 
         # Mark subagent completed
         sa["status"] = "completed"

@@ -66,8 +66,11 @@ export function WorkspaceHeader({
               <span className="truncate max-w-[200px] sm:max-w-xs">{activeRepo}</span>
             </button>
 
-            <span className="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-50 border border-slate-200/80 text-slate-500 text-[11px] font-mono shrink-0">
-              Session #{sessionId.replace("sess-", "").slice(0, 6)} • Turn {turnCount}
+            <span
+              suppressHydrationWarning
+              className="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-50 border border-slate-200/80 text-slate-500 text-[11px] font-mono shrink-0"
+            >
+              Session #{sessionId ? sessionId.replace("sess-", "").slice(0, 6) : "......"} • Turn {turnCount}
             </span>
           </div>
         </div>

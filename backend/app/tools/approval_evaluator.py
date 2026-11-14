@@ -75,6 +75,22 @@ def extract_folder_name_from_task(task_desc: str) -> Optional[str]:
     return None
 
 
+def is_composite_wipe_and_create(task_desc: str) -> bool:
+    """Checks if user prompt requests wiping/deleting existing workspace AND creating new files/features."""
+    t = task_desc.lower()
+    has_wipe = (
+        is_delete_all_request(task_desc)
+        or is_delete_folder_request(task_desc)
+        or bool(re.search(r"\b(delete\s+all|wipe|clean\s+workspace|empty\s+this\s+folder)\b", t))
+    )
+    has_create = any(k in t for k in [
+        "create", "build", "make", "setup", "generate", "write", "add", "scaffold",
+        "html", "css", "calculator", "wonders", "react", "vue", "fastapi", "api",
+        "app", "page", "website", "landing", "script", "code"
+    ])
+    return has_wipe and has_create
+
+
 def evaluate_patch_risk(
     task_description: str,
     diff_patch: str,
@@ -89,10 +105,9 @@ def evaluate_patch_risk(
     """
     task_lower = task_description.lower()
     if is_delete_all_request(task_description):
-        is_composite = any(k in task_lower for k in ["create", "setup", "build", "scaffold", "npm", "app", "next", "react", "fastapi", "api"])
-        if is_composite:
+        if is_composite_wipe_and_create(task_description):
             return True, (
-                "Are you sure you want to clean the workspace and set up the new project? "
+                "Are you sure you want to clean the workspace and create the requested files? "
                 "Human approval is required before wiping old files and writing fresh project files."
             )
         return True, (

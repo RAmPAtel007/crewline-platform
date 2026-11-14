@@ -129,17 +129,16 @@ export function NodeInspectorDrawer({ node, onClose, run }: NodeInspectorDrawerP
       <div className="px-5 py-3 border-b border-slate-200 bg-white flex items-center justify-between text-xs">
         <div className="flex items-center gap-2">
           <span
-            className={`w-2.5 h-2.5 rounded-full ${
-              isCompleted
+            className={`w-2.5 h-2.5 rounded-full ${isCompleted
                 ? "bg-emerald-500"
                 : isRunning
-                ? "bg-blue-500 animate-pulse"
-                : isWaitingApproval
-                ? "bg-amber-500 animate-pulse"
-                : isFailed
-                ? "bg-rose-500"
-                : "bg-slate-300"
-            }`}
+                  ? "bg-blue-500 animate-pulse"
+                  : isWaitingApproval
+                    ? "bg-amber-500 animate-pulse"
+                    : isFailed
+                      ? "bg-rose-500"
+                      : "bg-slate-300"
+              }`}
           />
           <span className="font-bold uppercase tracking-wider text-[11px] text-slate-700">
             {isRunning ? "Executing Now" : isCompleted ? "Execution Completed" : isWaitingApproval ? "Waiting Human Approval" : isFailed ? "Execution Failed" : "Queued in Pipeline"}
@@ -158,33 +157,30 @@ export function NodeInspectorDrawer({ node, onClose, run }: NodeInspectorDrawerP
       <div className="px-5 border-b border-slate-200 bg-slate-50/50 flex gap-6 text-xs font-semibold">
         <button
           onClick={() => setActiveTab("roadmap")}
-          className={`py-2.5 flex items-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
-            activeTab === "roadmap"
+          className={`py-2.5 flex items-center gap-1.5 border-b-2 transition-colors cursor-pointer ${activeTab === "roadmap"
               ? "border-blue-600 text-blue-600"
               : "border-transparent text-slate-500 hover:text-slate-800"
-          }`}
+            }`}
         >
           <ListChecks className="w-3.5 h-3.5" />
           Roadmap & Plan
         </button>
         <button
           onClick={() => setActiveTab("artifacts")}
-          className={`py-2.5 flex items-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
-            activeTab === "artifacts"
+          className={`py-2.5 flex items-center gap-1.5 border-b-2 transition-colors cursor-pointer ${activeTab === "artifacts"
               ? "border-blue-600 text-blue-600"
               : "border-transparent text-slate-500 hover:text-slate-800"
-          }`}
+            }`}
         >
           <FileCode className="w-3.5 h-3.5" />
           Code & Artifacts
         </button>
         <button
           onClick={() => setActiveTab("telemetry")}
-          className={`py-2.5 flex items-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
-            activeTab === "telemetry"
+          className={`py-2.5 flex items-center gap-1.5 border-b-2 transition-colors cursor-pointer ${activeTab === "telemetry"
               ? "border-blue-600 text-blue-600"
               : "border-transparent text-slate-500 hover:text-slate-800"
-          }`}
+            }`}
         >
           <Activity className="w-3.5 h-3.5" />
           Telemetry & Logs
@@ -219,8 +215,8 @@ export function NodeInspectorDrawer({ node, onClose, run }: NodeInspectorDrawerP
                   {isRunning
                     ? "This specialist is currently active. Processing instructions, generating codebase diffs, and formatting artifacts."
                     : isWaitingApproval
-                    ? "Execution paused at HITL risk gate. Action is blocked until explicitly confirmed by user."
-                    : "Scheduled in the DAG execution queue. This agent will spawn automatically as soon as upstream prerequisites complete."}
+                      ? "Execution paused at HITL risk gate. Action is blocked until explicitly confirmed by user."
+                      : "Scheduled in the DAG execution queue. This agent will spawn automatically as soon as upstream prerequisites complete."}
                 </p>
               </div>
             )}
@@ -268,8 +264,8 @@ export function NodeInspectorDrawer({ node, onClose, run }: NodeInspectorDrawerP
                     {handedOffTo === "fleet_convergence"
                       ? "Fleet Convergence Join (Unifies with all parallel streams)"
                       : handedOffTo
-                      ? `Handoff to: ${handedOffTo}`
-                      : "Next Pipeline Stage & Verification"}
+                        ? `Handoff to: ${handedOffTo}`
+                        : "Next Pipeline Stage & Verification"}
                   </span>
                 </div>
               </div>
@@ -325,8 +321,8 @@ export function NodeInspectorDrawer({ node, onClose, run }: NodeInspectorDrawerP
                       {isCompleted
                         ? "Implemented patch, generated artifacts, and recorded telemetry."
                         : isRunning
-                        ? "Actively producing file changes and verifying syntax..."
-                        : "Will execute once upstream tasks finish."}
+                          ? "Actively producing file changes and verifying syntax..."
+                          : "Will execute once upstream tasks finish."}
                     </p>
                   </div>
                 </div>

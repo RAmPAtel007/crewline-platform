@@ -16,13 +16,28 @@ import { X, History, Sparkles, FolderCode, Loader2 } from "lucide-react";
 
 export default function DashboardPage() {
   const [activeRepo, setActiveRepo] = useState<string>("toy_repos/math_calculator");
-  const [sessionId, setSessionId] = useState<string>(() => `sess-${Math.random().toString(36).substring(2, 9)}`);
+  const [sessionId, setSessionId] = useState<string>("sess-default");
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedNodeData, setSelectedNodeData] = useState<any>(null);
   const [isHistoryDrawerOpen, setIsHistoryDrawerOpen] = useState<boolean>(false);
   const [isCodebaseExplorerOpen, setIsCodebaseExplorerOpen] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+
+  useEffect(() => {
+    try {
+      const saved = sessionStorage.getItem("crewline_session_id");
+      if (saved) {
+        setSessionId(saved);
+      } else {
+        const generated = `sess-${Math.random().toString(36).substring(2, 9)}`;
+        sessionStorage.setItem("crewline_session_id", generated);
+        setSessionId(generated);
+      }
+    } catch {
+      setSessionId(`sess-${Math.random().toString(36).substring(2, 9)}`);
+    }
+  }, []);
 
   const cancelRunMutation = useMutation(api.runs.cancelRun);
 
@@ -142,6 +157,9 @@ export default function DashboardPage() {
   // Start a fresh new session
   const handleNewSession = () => {
     const newSess = `sess-${Math.random().toString(36).substring(2, 9)}`;
+    try {
+      sessionStorage.setItem("crewline_session_id", newSess);
+    } catch {}
     setSessionId(newSess);
     setSelectedRunId(null);
     setSelectedNodeId(null);
