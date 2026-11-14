@@ -9,6 +9,7 @@ export const createProject = mutation({
     sessionId: v.string(),
     description: v.optional(v.string()),
     targetType: v.optional(v.union(v.literal("software"), v.literal("esp32"))),
+    userId: v.optional(v.id("users")),
   },
   handler: async (ctx, args) => {
     const now = new Date().toISOString();
@@ -18,6 +19,7 @@ export const createProject = mutation({
       sessionId: args.sessionId.trim(),
       description: args.description,
       targetType: args.targetType || "software",
+      userId: args.userId,
       createdAt: now,
       updatedAt: now,
     });
@@ -25,15 +27,29 @@ export const createProject = mutation({
   },
 });
 
-// Query: List all projects, ordered by updatedAt desc
+// Query: List all projects strictly scoped to the requesting user
 export const listProjects = query({
-  args: {},
-  handler: async (ctx) => {
-    return await ctx.db
+  args: {
+    userId: v.optional(v.id("users")),
+  },
+  handler: async (ctx, args) => {
+    if (args.userId) {
+      // Query projects strictly belonging to this authenticated user
+      return await ctx.db
+        .query("projects")
+        .withIndex("by_userId", (q) => q.eq("userId", args.userId!))
+        .order("desc")
+        .collect();
+    }
+
+    // If unauthenticated / guest, return only unassigned projects
+    const all = await ctx.db
       .query("projects")
       .withIndex("by_updatedAt")
       .order("desc")
       .collect();
+
+    return all.filter((p) => !p.userId);
   },
 });
 
@@ -72,10 +88,16 @@ export const touchProject = mutation({
 export const deleteProject = mutation({
   args: {
     projectId: v.id("projects"),
+    userId: v.optional(v.id("users")),
   },
   handler: async (ctx, args) => {
     const project = await ctx.db.get(args.projectId);
     if (!project) return false;
+
+    // Security check: verify project ownership
+    if (project.userId && args.userId && project.userId !== args.userId) {
+      throw new Error("Unauthorized: You do not have permission to delete this project.");
+    }
 
     // Prune associated runs
     const runs = await ctx.db

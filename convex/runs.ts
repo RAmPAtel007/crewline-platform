@@ -13,6 +13,7 @@ export const createRun = mutation({
     sessionTurn: v.optional(v.number()),
     commitSha: v.optional(v.string()),
     taskStreams: v.optional(v.any()),
+    userId: v.optional(v.id("users")),
   },
   handler: async (ctx, args) => {
     const runId = await ctx.db.insert("runs", {
@@ -27,6 +28,7 @@ export const createRun = mutation({
       sessionTurn: args.sessionTurn,
       commitSha: args.commitSha,
       taskStreams: args.taskStreams,
+      userId: args.userId,
       createdAt: new Date().toISOString(),
     });
     return runId;
@@ -85,11 +87,21 @@ export const getRun = query({
   },
 });
 
-// Query: List all runs (for Dashboard live feed)
+// Query: List all runs (for Dashboard live feed, user-scoped if authenticated)
 export const listRuns = query({
-  args: {},
-  handler: async (ctx) => {
-    return await ctx.db.query("runs").order("desc").take(50);
+  args: {
+    userId: v.optional(v.id("users")),
+  },
+  handler: async (ctx, args) => {
+    if (args.userId) {
+      return await ctx.db
+        .query("runs")
+        .withIndex("by_userId", (q) => q.eq("userId", args.userId))
+        .order("desc")
+        .take(50);
+    }
+    const runs = await ctx.db.query("runs").order("desc").take(50);
+    return runs.filter((r) => !r.userId);
   },
 });
 

@@ -1,0 +1,289 @@
+import { v } from "convex/values";
+import { mutation, query } from "./_generated/server";
+
+// Secure PBKDF2 Password Hashing with 100,000 iterations & SHA-256
+async function hashPassword(password: string, salt: string): Promise<string> {
+  const enc = new TextEncoder();
+  const keyMaterial = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits", "deriveKey"]
+  );
+  const key = await crypto.subtle.deriveKey(
+    {
+      name: "PBKDF2",
+      salt: enc.encode(salt),
+      iterations: 100000,
+      hash: "SHA-256",
+    },
+    keyMaterial,
+    { name: "HMAC", hash: "SHA-256", length: 256 },
+    true,
+    ["sign"]
+  );
+  const exported = await crypto.subtle.exportKey("raw", key);
+  return Array.from(new Uint8Array(exported))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+// 1. Register a new user with hashed password
+export const registerUser = mutation({
+  args: {
+    name: v.string(),
+    email: v.string(),
+    password: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const email = args.email.toLowerCase().trim();
+    const name = args.name.trim();
+
+    if (!email || !email.includes("@")) {
+      throw new Error("Please enter a valid email address.");
+    }
+    if (!name) {
+      throw new Error("Please enter your name.");
+    }
+    if (!args.password || args.password.length < 6) {
+      throw new Error("Password must be at least 6 characters long.");
+    }
+
+    // Check for existing user
+    const existing = await ctx.db
+      .query("users")
+      .withIndex("by_email", (q) => q.eq("email", email))
+      .first();
+
+    if (existing) {
+      throw new Error("An account with this email already exists. Please sign in.");
+    }
+
+    // Generate cryptographic salt and compute hash
+    const salt = crypto.randomUUID();
+    const passwordHash = await hashPassword(args.password, salt);
+    const now = new Date().toISOString();
+
+    const userId = await ctx.db.insert("users", {
+      name,
+      email,
+      passwordHash,
+      salt,
+      provider: "credentials",
+      createdAt: now,
+      lastLoginAt: now,
+    });
+
+    // Create a 30-day session token
+    const token = `sess_usr_${crypto.randomUUID().replace(/-/g, "")}`;
+    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+
+    await ctx.db.insert("userSessions", {
+      userId,
+      token,
+      expiresAt,
+      createdAt: now,
+    });
+
+    return {
+      token,
+      user: {
+        _id: userId,
+        name,
+        email,
+        provider: "credentials",
+      },
+    };
+  },
+});
+
+// 2. Login user with password verification
+export const loginUser = mutation({
+  args: {
+    email: v.string(),
+    password: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const email = args.email.toLowerCase().trim();
+
+    const user = await ctx.db
+      .query("users")
+      .withIndex("by_email", (q) => q.eq("email", email))
+      .first();
+
+    if (!user) {
+      throw new Error("Invalid email or password.");
+    }
+
+    if (user.provider === "google" && !user.passwordHash) {
+      throw new Error("This account was created with Google. Please use Google Sign In.");
+    }
+
+    if (!user.passwordHash || !user.salt) {
+      throw new Error("Account configuration error. Please reset your password.");
+    }
+
+    // Verify hash
+    const computedHash = await hashPassword(args.password, user.salt);
+    if (computedHash !== user.passwordHash) {
+      throw new Error("Invalid email or password.");
+    }
+
+    const now = new Date().toISOString();
+    await ctx.db.patch(user._id, { lastLoginAt: now });
+
+    // Issue session token
+    const token = `sess_usr_${crypto.randomUUID().replace(/-/g, "")}`;
+    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+
+    await ctx.db.insert("userSessions", {
+      userId: user._id,
+      token,
+      expiresAt,
+      createdAt: now,
+    });
+
+    return {
+      token,
+      user: {
+        _id: user._id,
+        name: user.name,
+        email: user.email,
+        avatarUrl: user.avatarUrl,
+        provider: user.provider,
+      },
+    };
+  },
+});
+
+// 3. Login or register with Google OAuth
+export const loginWithGoogle = mutation({
+  args: {
+    email: v.string(),
+    name: v.string(),
+    googleId: v.string(),
+    avatarUrl: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const email = args.email.toLowerCase().trim();
+    const now = new Date().toISOString();
+
+    let user = await ctx.db
+      .query("users")
+      .withIndex("by_googleId", (q) => q.eq("googleId", args.googleId))
+      .first();
+
+    if (!user) {
+      // Check if user exists by email
+      user = await ctx.db
+        .query("users")
+        .withIndex("by_email", (q) => q.eq("email", email))
+        .first();
+
+      if (user) {
+        // Link Google ID to existing account
+        await ctx.db.patch(user._id, {
+          googleId: args.googleId,
+          avatarUrl: args.avatarUrl || user.avatarUrl,
+          lastLoginAt: now,
+        });
+      } else {
+        // Create brand new Google user
+        const newUserId = await ctx.db.insert("users", {
+          name: args.name.trim(),
+          email,
+          googleId: args.googleId,
+          avatarUrl: args.avatarUrl,
+          provider: "google",
+          createdAt: now,
+          lastLoginAt: now,
+        });
+        user = await ctx.db.get(newUserId);
+      }
+    } else {
+      await ctx.db.patch(user._id, {
+        avatarUrl: args.avatarUrl || user.avatarUrl,
+        lastLoginAt: now,
+      });
+    }
+
+    if (!user) {
+      throw new Error("Failed to process Google sign-in.");
+    }
+
+    // Issue session token
+    const token = `sess_usr_${crypto.randomUUID().replace(/-/g, "")}`;
+    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+
+    await ctx.db.insert("userSessions", {
+      userId: user._id,
+      token,
+      expiresAt,
+      createdAt: now,
+    });
+
+    return {
+      token,
+      user: {
+        _id: user._id,
+        name: user.name,
+        email: user.email,
+        avatarUrl: user.avatarUrl,
+        provider: user.provider,
+      },
+    };
+  },
+});
+
+// 4. Get Current User by session token
+export const getCurrentUser = query({
+  args: {
+    token: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    if (!args.token) return null;
+
+    const session = await ctx.db
+      .query("userSessions")
+      .withIndex("by_token", (q) => q.eq("token", args.token!))
+      .first();
+
+    if (!session) return null;
+
+    // Check expiration
+    if (new Date(session.expiresAt).getTime() < Date.now()) {
+      return null;
+    }
+
+    const user = await ctx.db.get(session.userId);
+    if (!user) return null;
+
+    return {
+      _id: user._id,
+      name: user.name,
+      email: user.email,
+      avatarUrl: user.avatarUrl,
+      provider: user.provider,
+      createdAt: user.createdAt,
+    };
+  },
+});
+
+// 5. Logout User
+export const logoutUser = mutation({
+  args: {
+    token: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const session = await ctx.db
+      .query("userSessions")
+      .withIndex("by_token", (q) => q.eq("token", args.token))
+      .first();
+
+    if (session) {
+      await ctx.db.delete(session._id);
+    }
+    return true;
+  },
+});

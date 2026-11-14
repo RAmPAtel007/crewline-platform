@@ -19,6 +19,7 @@ class TaskRequest(BaseModel):
     model_name: Optional[str] = Field(default=None, description="Gemini model identifier (e.g. gemini-2.0-flash)")
     background: bool = Field(default=True, description="Whether to execute the task asynchronously in the background")
     session_id: Optional[str] = Field(default=None, description="Workspace session ID to maintain continuous context across multiple turns")
+    user_id: Optional[str] = Field(default=None, description="Convex User ID for user-scoped ownership")
 
 
 class StopTaskRequest(BaseModel):

@@ -12,6 +12,7 @@ import type * as approvals from "../approvals.js";
 import type * as projects from "../projects.js";
 import type * as runs from "../runs.js";
 import type * as steps from "../steps.js";
+import type * as users from "../users.js";
 
 import type {
   ApiFromModules,
@@ -24,6 +25,7 @@ declare const fullApi: ApiFromModules<{
   projects: typeof projects;
   runs: typeof runs;
   steps: typeof steps;
+  users: typeof users;
 }>;
 
 /**

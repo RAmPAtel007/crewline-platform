@@ -27,11 +27,13 @@ export default defineSchema({
     sessionTurn: v.optional(v.number()),
     commitSha: v.optional(v.string()),
     taskStreams: v.optional(v.any()),
+    userId: v.optional(v.id("users")),
     createdAt: v.string(),
     completedAt: v.optional(v.string()),
   })
     .index("by_status", ["status"])
-    .index("by_sessionId", ["sessionId"]),
+    .index("by_sessionId", ["sessionId"])
+    .index("by_userId", ["userId"]),
 
   steps: defineTable({
     runId: v.id("runs"),
@@ -67,9 +69,34 @@ export default defineSchema({
     sessionId: v.string(),
     description: v.optional(v.string()),
     targetType: v.optional(v.union(v.literal("software"), v.literal("esp32"))),
+    userId: v.optional(v.id("users")),
     createdAt: v.string(),
     updatedAt: v.string(),
   })
     .index("by_sessionId", ["sessionId"])
-    .index("by_updatedAt", ["updatedAt"]),
+    .index("by_updatedAt", ["updatedAt"])
+    .index("by_userId", ["userId"]),
+
+  users: defineTable({
+    email: v.string(),
+    name: v.string(),
+    passwordHash: v.optional(v.string()),
+    salt: v.optional(v.string()),
+    avatarUrl: v.optional(v.string()),
+    provider: v.union(v.literal("credentials"), v.literal("google")),
+    googleId: v.optional(v.string()),
+    createdAt: v.string(),
+    lastLoginAt: v.string(),
+  })
+    .index("by_email", ["email"])
+    .index("by_googleId", ["googleId"]),
+
+  userSessions: defineTable({
+    userId: v.id("users"),
+    token: v.string(),
+    expiresAt: v.string(),
+    createdAt: v.string(),
+  })
+    .index("by_token", ["token"])
+    .index("by_userId", ["userId"]),
 });

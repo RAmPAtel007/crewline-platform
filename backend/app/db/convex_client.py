@@ -28,6 +28,7 @@ class ConvexService:
         model_name: str = "gemini-2.0-flash",
         session_id: Optional[str] = None,
         session_turn: Optional[int] = None,
+        user_id: Optional[str] = None,
     ) -> Optional[str]:
         if not self.is_configured():
             logger.warning("ConvexClient is not configured. Running in local in-memory mode.")
@@ -44,6 +45,8 @@ class ConvexService:
                 payload["sessionId"] = session_id
             if session_turn is not None:
                 payload["sessionTurn"] = session_turn
+            if user_id:
+                payload["userId"] = user_id
 
             run_id = self.client.mutation("runs:createRun", payload)
             return run_id

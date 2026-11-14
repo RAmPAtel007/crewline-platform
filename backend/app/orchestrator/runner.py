@@ -194,6 +194,7 @@ def init_task_run(request: TaskRequest, task_id: Optional[str] = None) -> tuple[
         model_name=request.model_name or settings.CODER_MODEL,
         session_id=session_id,
         session_turn=session_turn,
+        user_id=getattr(request, "user_id", None),
     )
 
     if convex_run_id:

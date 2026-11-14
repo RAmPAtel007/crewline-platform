@@ -1,641 +1,496 @@
 "use client";
 
-import { useState, useEffect, useMemo, useCallback } from "react";
-import { useQuery, useMutation } from "convex/react";
-import { api } from "convex/_generated/api";
-import type { Id } from "convex/_generated/dataModel";
+import React from "react";
+import Link from "next/link";
+import {
+  Sparkles,
+  ArrowRight,
+  ShieldCheck,
+  Cpu,
+  Layers,
+  Terminal,
+  FolderTree,
+  GitMerge,
+  Bot,
+  CheckCircle2,
+  Lock,
+  ChevronRight,
+  Code2,
+  Zap,
+  PlayCircle,
+  ExternalLink,
+} from "lucide-react";
+import { useAuth } from "@/context/AuthContext";
 
-import { RunList } from "@/components/RunList";
-import type { RunItem } from "@/components/RunList";
-import { WorkflowCanvas } from "@/components/canvas/WorkflowCanvas";
-import { WorkspaceHeader } from "@/components/canvas/WorkspaceHeader";
-import { PersistentCommandBar } from "@/components/canvas/PersistentCommandBar";
-import { NodeInspectorDrawer } from "@/components/canvas/NodeInspectorDrawer";
-import { CodebaseExplorerDrawer } from "@/components/canvas/CodebaseExplorerDrawer";
-import { ProjectSidebar, type ProjectItem } from "@/components/canvas/ProjectSidebar";
-import { NewProjectModal } from "@/components/canvas/NewProjectModal";
-import { X, History, Sparkles, FolderCode, Loader2, Plus, ArrowRight } from "lucide-react";
-
-export default function DashboardPage() {
-  const [activeRepo, setActiveRepo] = useState<string>("toy_repos/math_calculator");
-  const [sessionId, setSessionId] = useState<string>("sess-default");
-  const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
-  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
-  const [isNewProjectModalOpen, setIsNewProjectModalOpen] = useState<boolean>(false);
-  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
-  const [selectedNodeData, setSelectedNodeData] = useState<any>(null);
-  const [isHistoryDrawerOpen, setIsHistoryDrawerOpen] = useState<boolean>(false);
-  const [isCodebaseExplorerOpen, setIsCodebaseExplorerOpen] = useState<boolean>(false);
-  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
-  const [localProjects, setLocalProjects] = useState<ProjectItem[]>([]);
-
-  // Convex Mutations & Queries for Projects & Runs
-  const cancelRunMutation = useMutation(api.runs.cancelRun);
-  const createProjectMutation = useMutation(api.projects.createProject);
-  const deleteProjectMutation = useMutation(api.projects.deleteProject);
-  const touchProjectMutation = useMutation(api.projects.touchProject);
-
-  const rawProjects = useQuery(api.projects.listProjects);
-
-  // Synchronize Convex projects with local cache and state
-  useEffect(() => {
-    try {
-      const cached = localStorage.getItem("crewline_projects_cache");
-      if (cached) {
-        setLocalProjects(JSON.parse(cached));
-      }
-    } catch {}
-  }, []);
-
-  useEffect(() => {
-    if (rawProjects && Array.isArray(rawProjects)) {
-      setLocalProjects(rawProjects as unknown as ProjectItem[]);
-      try {
-        localStorage.setItem("crewline_projects_cache", JSON.stringify(rawProjects));
-      } catch {}
-    }
-  }, [rawProjects]);
-
-  // Initial load: Check if user has an active project or prompt for project name
-  useEffect(() => {
-    try {
-      const hasInit = localStorage.getItem("crewline_has_initialized");
-      const savedProjectId = localStorage.getItem("crewline_active_project_id");
-      const savedSession = sessionStorage.getItem("crewline_session_id");
-
-      if (savedSession) {
-        setSessionId(savedSession);
-      } else {
-        const generated = `sess-${Math.random().toString(36).substring(2, 9)}`;
-        sessionStorage.setItem("crewline_session_id", generated);
-        setSessionId(generated);
-      }
-
-      if (savedProjectId) {
-        setActiveProjectId(savedProjectId);
-      }
-
-      // If user is completely new (no initialized marker), pop up the project setup modal initially!
-      if (!hasInit) {
-        setIsNewProjectModalOpen(true);
-        localStorage.setItem("crewline_has_initialized", "true");
-      }
-    } catch {
-      const generated = `sess-${Math.random().toString(36).substring(2, 9)}`;
-      setSessionId(generated);
-    }
-  }, []);
-
-  // 1. Real-Time Query: List of all runs
-  const rawRuns = useQuery(api.runs.listRuns);
-  const runs = (rawRuns || []) as unknown as RunItem[];
-
-  // Active Project resolution
-  const activeProject = useMemo(() => {
-    return (
-      localProjects.find(
-        (p) => (p._id && p._id === activeProjectId) || p.sessionId === sessionId
-      ) || null
-    );
-  }, [localProjects, activeProjectId, sessionId]);
-
-  // Combined projects list with live turn counts from runs
-  const projectsWithCounts = useMemo(() => {
-    return localProjects.map((p) => {
-      const pRuns = runs.filter((r: any) => r.sessionId === p.sessionId);
-      return {
-        ...p,
-        turnCount: pRuns.length,
-      };
-    });
-  }, [localProjects, runs]);
-
-  // Filter runs belonging strictly to the current workspace session
-  const sessionRuns = useMemo(() => {
-    return runs.filter((r: any) => r.sessionId === sessionId);
-  }, [runs, sessionId]);
-
-  // Chronological list of runs in current workspace session (Turn 1, Turn 2, ...)
-  const sessionRunsChronological = useMemo(() => {
-    return [...sessionRuns].reverse();
-  }, [sessionRuns]);
-
-  // Active run selection
-  const activeRunId = selectedRunId || (sessionRuns.length > 0 ? sessionRuns[0]._id : null);
-  const selectedRun = activeRunId ? (runs.find((r) => r._id === activeRunId) || null) : null;
-
-  // If a run is active, sync activeRepo to its repoUrl
-  useEffect(() => {
-    if (selectedRun?.repoUrl && selectedRun.repoUrl !== activeRepo) {
-      setActiveRepo(selectedRun.repoUrl);
-    }
-  }, [selectedRun?.repoUrl]);
-
-  // 2. Real-Time Query: Multi-Turn session steps across all runs
-  const sessionRunIds = useMemo(() => {
-    return sessionRuns.map((r) => r._id as Id<"runs">);
-  }, [sessionRuns]);
-
-  const rawSessionSteps = useQuery(
-    api.steps.getStepsByRunIds,
-    sessionRunIds.length > 0 ? { runIds: sessionRunIds } : "skip"
-  );
-  const allSessionSteps = (rawSessionSteps || []) as any[];
-
-  // Fallback single run steps query if session has no runs yet
-  const rawSteps = useQuery(
-    api.steps.getStepsByRun,
-    activeRunId ? { runId: activeRunId as Id<"runs"> } : "skip"
-  );
-  const steps = (rawSteps || []) as any[];
-
-  const combinedSteps = allSessionSteps.length > 0 ? allSessionSteps : steps;
-
-  // Project Creation Handler
-  const handleCreateProject = async (
-    name: string,
-    repoPath: string,
-    targetType: "software" | "esp32"
-  ) => {
-    const newSession = `sess-${Math.random().toString(36).substring(2, 9)}`;
-    const now = new Date().toISOString();
-
-    try {
-      const projId = await createProjectMutation({
-        name,
-        repoPath,
-        sessionId: newSession,
-        targetType,
-      });
-
-      const newProjItem: ProjectItem = {
-        _id: projId as string,
-        name,
-        repoPath,
-        sessionId: newSession,
-        targetType,
-        createdAt: now,
-        updatedAt: now,
-        turnCount: 0,
-      };
-
-      setLocalProjects((prev) => [newProjItem, ...prev]);
-      setActiveProjectId(projId as string);
-      setSessionId(newSession);
-      setActiveRepo(repoPath);
-      setSelectedRunId(null);
-      setSelectedNodeId(null);
-
-      localStorage.setItem("crewline_active_project_id", projId as string);
-      sessionStorage.setItem("crewline_session_id", newSession);
-    } catch (err) {
-      // Fallback local storage creation if Convex is offline
-      const fallbackId = `proj-${Math.random().toString(36).substring(2, 9)}`;
-      const newProjItem: ProjectItem = {
-        _id: fallbackId,
-        name,
-        repoPath,
-        sessionId: newSession,
-        targetType,
-        createdAt: now,
-        updatedAt: now,
-        turnCount: 0,
-      };
-
-      const updated = [newProjItem, ...localProjects];
-      setLocalProjects(updated);
-      localStorage.setItem("crewline_projects_cache", JSON.stringify(updated));
-      setActiveProjectId(fallbackId);
-      setSessionId(newSession);
-      setActiveRepo(repoPath);
-      setSelectedRunId(null);
-      setSelectedNodeId(null);
-
-      localStorage.setItem("crewline_active_project_id", fallbackId);
-      sessionStorage.setItem("crewline_session_id", newSession);
-    }
-  };
-
-  // Project Selection Handler
-  const handleSelectProject = (project: ProjectItem) => {
-    setActiveProjectId(project._id || project.sessionId);
-    setSessionId(project.sessionId);
-    setActiveRepo(project.repoPath);
-    setSelectedRunId(null);
-    setSelectedNodeId(null);
-
-    try {
-      if (project._id) localStorage.setItem("crewline_active_project_id", project._id);
-      sessionStorage.setItem("crewline_session_id", project.sessionId);
-    } catch {}
-  };
-
-  // Delete Project Handler
-  const handleDeleteProject = async (project: ProjectItem) => {
-    if (project._id) {
-      try {
-        await deleteProjectMutation({ projectId: project._id as Id<"projects"> });
-      } catch {}
-    }
-
-    const updated = localProjects.filter(
-      (p) => p.sessionId !== project.sessionId && p._id !== project._id
-    );
-    setLocalProjects(updated);
-    try {
-      localStorage.setItem("crewline_projects_cache", JSON.stringify(updated));
-    } catch {}
-
-    // If active project was deleted, switch to the next available or start fresh
-    if (activeProjectId === project._id || sessionId === project.sessionId) {
-      if (updated.length > 0) {
-        handleSelectProject(updated[0]);
-      } else {
-        handleNewSession();
-      }
-    }
-  };
-
-  // Submit Prompt Handler (Continuous Multi-Turn)
-  const handlePromptSubmit = async (promptText: string) => {
-    setIsSubmitting(true);
-    const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || "http://127.0.0.1:8000";
-
-    try {
-      // Touch project in Convex to update timestamp and description
-      try {
-        await touchProjectMutation({
-          sessionId,
-          description: promptText.slice(0, 120),
-        });
-      } catch {}
-
-      const res = await fetch(`${backendUrl}/api/tasks`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          repo_path_or_url: activeRepo.trim(),
-          task_description: promptText.trim(),
-          target_type: activeProject?.targetType || selectedRun?.targetType || "software",
-          max_attempts: 3,
-          background: true,
-          session_id: sessionId,
-        }),
-      });
-
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.detail || "Failed to launch autonomous task.");
-      }
-
-      const data = await res.json();
-      if (data.convex_run_id) {
-        setSelectedRunId(data.convex_run_id);
-      }
-    } catch (err: any) {
-      console.error("Task submission error:", err);
-      alert(err.message || "Failed to execute prompt.");
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  // Stop / Cancel active execution immediately
-  const handleStopTask = async () => {
-    const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || "http://127.0.0.1:8000";
-    const targetRun = selectedRun || sessionRuns.find((r: any) => r.status === "RUNNING");
-    const runId = targetRun?._id;
-
-    try {
-      // 1. Immediately update Convex status to CANCELLED for reactive UI feedback
-      if (runId) {
-        await cancelRunMutation({ runId: runId as Id<"runs"> });
-      }
-
-      // 2. Call backend to halt execution thread and rollback any dirty uncommitted changes
-      await fetch(`${backendUrl}/api/tasks/stop`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          convex_run_id: runId,
-          session_id: sessionId,
-          repo_path: activeRepo,
-        }),
-      });
-    } catch (err: any) {
-      console.error("Task stop error:", err);
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  // Start a fresh new session
-  const handleNewSession = () => {
-    const newSess = `sess-${Math.random().toString(36).substring(2, 9)}`;
-    try {
-      sessionStorage.setItem("crewline_session_id", newSess);
-    } catch {}
-    setSessionId(newSess);
-    setSelectedRunId(null);
-    setSelectedNodeId(null);
-  };
-
-  // Active Node Resolution for Slide-over Inspector
-  const activeNodeData = selectedNodeId ? (
-    (() => {
-      if (selectedNodeId === "node_indexer" || selectedNodeId === "indexer") {
-        const idxStep = steps.find((s) => s.nodeName === "codebase_indexer");
-        return {
-          id: "node_indexer",
-          type: "indexer" as const,
-          title: "Codebase Intelligence",
-          subtitle: "AST & File Tree Exploration",
-          status: (idxStep?.status || (selectedRun?.status === "RUNNING" ? "running" : "completed")) as any,
-          iconName: "FolderTree",
-          colorScheme: "cyan" as const,
-          details: idxStep?.details,
-          metrics: {
-            files: idxStep?.details?.total_files,
-            symbols: idxStep?.details?.total_symbols,
-          },
-        };
-      }
-      if (selectedNodeId === "node_supervisor" || selectedNodeId === "supervisor") {
-        const supStep = steps.find((s) => s.nodeName === "supervisor" || s.nodeName === "planner");
-        return {
-          id: "node_supervisor",
-          type: "supervisor" as const,
-          title: "Lead Supervisor",
-          subtitle: "Task Decomposition & Fleet Plan",
-          status: (supStep?.status || "completed") as any,
-          iconName: "Brain",
-          colorScheme: "purple" as const,
-          details: supStep?.details,
-        };
-      }
-      if (selectedNodeId.startsWith("node_subagent_") || selectedNodeId.startsWith("subagent:")) {
-        const subId = selectedNodeId.replace("node_subagent_", "").replace("subagent:", "");
-        const subStep = steps.find((s) => s.nodeName === `subagent:${subId}` || s.nodeName === subId);
-        return {
-          id: selectedNodeId,
-          type: "subagent" as const,
-          title: subStep?.details?.name || `Sub-Agent: ${subId}`,
-          subtitle: `${subStep?.details?.role || "Specialist"} Role`,
-          status: (subStep?.status || "completed") as any,
-          iconName: "Bot",
-          colorScheme: "indigo" as const,
-          details: subStep?.details,
-        };
-      }
-      if (selectedNodeId === "node_coder" || selectedNodeId === "coder") {
-        const coderStep = steps.find((s) => s.nodeName === "coder");
-        return {
-          id: "node_coder",
-          type: "coder" as const,
-          title: "Coder Agent",
-          subtitle: "Targeted Unified Git Patch",
-          status: (coderStep?.status || (selectedRun?.status === "RUNNING" ? "running" : "completed")) as any,
-          iconName: "Code2",
-          colorScheme: "blue" as const,
-          details: coderStep?.details,
-        };
-      }
-      if (selectedNodeId === "node_reviewer" || selectedNodeId === "reviewer") {
-        const revStep = steps.find((s) => s.nodeName === "reviewer");
-        return {
-          id: "node_reviewer",
-          type: "reviewer" as const,
-          title: "Security & AST Review",
-          subtitle: "Secrets & Vulnerability Scan",
-          status: (revStep?.status || "completed") as any,
-          iconName: "ShieldCheck",
-          colorScheme: "emerald" as const,
-          details: revStep?.details,
-        };
-      }
-      if (selectedNodeId === "node_approval" || selectedNodeId === "approval") {
-        const appStep = steps.find((s) => s.nodeName === "approval");
-        return {
-          id: "node_approval",
-          type: "approval" as const,
-          title: "HITL Risk Gate",
-          subtitle: selectedRun?.status === "WAITING_APPROVAL" ? "Approval Required" : "Evaluator Pass",
-          status: (selectedRun?.status === "WAITING_APPROVAL" ? "waiting_approval" : "completed") as any,
-          iconName: "ShieldAlert",
-          colorScheme: "amber" as const,
-          details: appStep?.details,
-        };
-      }
-      if (selectedNodeId === "node_tester" || selectedNodeId === "tester") {
-        const testStep = steps.find((s) => s.nodeName === "tester");
-        return {
-          id: "node_tester",
-          type: "tester" as const,
-          title: selectedRun?.targetType === "esp32" ? "PlatformIO & HIL" : "Docker Sandbox",
-          subtitle: "Pytest Runner & Sandbox",
-          status: (selectedRun?.status === "SUCCESS" ? "completed" : selectedRun?.status === "FAILED" ? "failed" : "running") as any,
-          iconName: "Terminal",
-          colorScheme: "slate" as const,
-          details: testStep?.details,
-        };
-      }
-      if (selectedNodeId === "node_outcome" || selectedNodeId === "outcome" || selectedNodeId.includes("outcome")) {
-        return {
-          id: "node_outcome",
-          type: "outcome" as const,
-          title: selectedRun?.status === "SUCCESS" ? "Passed (Verified)" : "Halted",
-          subtitle: "Execution Outcome",
-          status: (selectedRun?.status === "SUCCESS" ? "completed" : "failed") as any,
-          iconName: "CheckCircle2",
-          colorScheme: "emerald" as const,
-          details: { status: selectedRun?.status },
-        };
-      }
-      if (selectedNodeId.includes("convergence")) {
-        const convStep = steps.find((s) => s.nodeName === "fleet_convergence");
-        return {
-          id: selectedNodeId,
-          type: "convergence" as const,
-          title: "Fleet Convergence Join",
-          subtitle: "Parallel Streams Unified",
-          status: (convStep?.status || "completed") as any,
-          iconName: "GitMerge",
-          colorScheme: "indigo" as const,
-          details: convStep?.details,
-        };
-      }
-      return null;
-    })()
-  ) : null;
-
-  const isRunning = isSubmitting || selectedRun?.status === "RUNNING" || selectedRun?.status === "PENDING";
-  const turnCount = sessionRuns.length > 0 ? sessionRuns.length : (isSubmitting ? 1 : 0);
+export default function LandingPage() {
+  const { user } = useAuth();
 
   return (
-    <div className="h-screen w-screen flex bg-slate-50 overflow-hidden font-sans relative">
-      {/* 0. ChatGPT-Style Project Sidebar */}
-      <ProjectSidebar
-        isOpen={isSidebarOpen}
-        onToggle={() => setIsSidebarOpen((prev) => !prev)}
-        projects={projectsWithCounts}
-        activeProjectId={activeProjectId}
-        activeSessionId={sessionId}
-        onSelectProject={handleSelectProject}
-        onOpenNewProject={() => setIsNewProjectModalOpen(true)}
-        onDeleteProject={handleDeleteProject}
+    <div className="min-h-screen bg-slate-950 text-slate-100 selection:bg-blue-600 selection:text-white font-sans relative overflow-x-hidden">
+      {/* Background Decorative Glows */}
+      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[1000px] h-[500px] bg-gradient-to-b from-blue-600/20 via-indigo-600/10 to-transparent blur-[140px] pointer-events-none" />
+      <div className="absolute top-[800px] right-0 w-[500px] h-[500px] bg-blue-500/10 blur-[150px] pointer-events-none" />
+      <div className="absolute top-[1600px] left-0 w-[500px] h-[500px] bg-indigo-500/10 blur-[150px] pointer-events-none" />
+
+      {/* Grid Pattern overlay */}
+      <div
+        className="absolute inset-0 opacity-[0.025] pointer-events-none"
+        style={{
+          backgroundImage: `radial-gradient(circle at 1px 1px, white 1px, transparent 0)`,
+          backgroundSize: "32px 32px",
+        }}
       />
 
-      {/* Main Canvas & Work Area */}
-      <div
-        className={`flex-1 flex flex-col h-full min-w-0 transition-all duration-300 ease-in-out relative ${
-          isSidebarOpen ? "md:ml-72 sm:md:ml-80" : "ml-0"
-        }`}
-      >
-        {/* 1. Top Workspace Header (Persistent Project & Session Context) */}
-        <WorkspaceHeader
-          activeRepo={activeRepo}
-          sessionId={sessionId}
-          turnCount={turnCount}
-          activeStatus={selectedRun?.status}
-          totalRuns={runs.length}
-          projectName={activeProject?.name}
-          isSidebarOpen={isSidebarOpen}
-          onToggleSidebar={() => setIsSidebarOpen((prev) => !prev)}
-          onOpenNewProject={() => setIsNewProjectModalOpen(true)}
-          onOpenHistory={() => setIsHistoryDrawerOpen(true)}
-          onNewSession={handleNewSession}
-          onOpenCodebaseExplorer={() => setIsCodebaseExplorerOpen(true)}
-          onStop={handleStopTask}
-        />
+      {/* 1. Header / Navbar */}
+      <header className="sticky top-0 z-40 bg-slate-950/80 backdrop-blur-xl border-b border-slate-800/80 px-4 sm:px-8 py-3.5">
+        <div className="max-w-7xl mx-auto flex items-center justify-between">
+          <Link href="/" className="flex items-center gap-3 group">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-blue-500/25 group-hover:scale-105 transition-transform duration-200">
+              <Sparkles className="w-4 h-4" />
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="font-extrabold text-lg text-white tracking-tight">
+                Crewline
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-400 text-[10px] font-mono font-medium hidden sm:inline">
+                v0.1 Beta
+              </span>
+            </div>
+          </Link>
 
-        {/* 2. Main Visual Canvas Area */}
-        <div className="flex-1 w-full h-full relative pt-12 pb-32">
-          {selectedRun ? (
-            <WorkflowCanvas
-              run={selectedRun}
-              runs={sessionRunsChronological.length > 0 ? sessionRunsChronological : [selectedRun]}
-              steps={combinedSteps}
-              selectedNodeId={selectedNodeId}
-              onSelectNode={(nodeId, nodeData) => {
-                setSelectedNodeId(nodeId);
-                if (nodeData) setSelectedNodeData(nodeData);
-              }}
-              activeRepo={activeRepo}
-              sessionId={sessionId}
-            />
-          ) : isSubmitting ? (
-            <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center text-slate-500 n8n-canvas-bg">
-              <div className="w-14 h-14 rounded-2xl bg-white border border-slate-200/90 shadow-sm flex items-center justify-center mb-4">
-                <Loader2 className="w-7 h-7 text-blue-600 animate-spin" />
+          {/* Nav links */}
+          <nav className="hidden md:flex items-center gap-6 text-xs font-medium text-slate-400">
+            <a href="#features" className="hover:text-white transition-colors">
+              Features
+            </a>
+            <a href="#architecture" className="hover:text-white transition-colors">
+              Architecture
+            </a>
+            <a href="#security" className="hover:text-white transition-colors">
+              Security
+            </a>
+          </nav>
+
+          {/* User / CTA buttons */}
+          <div className="flex items-center gap-3">
+            {user ? (
+              <div className="flex items-center gap-3">
+                <span className="text-xs text-slate-300 font-medium hidden sm:inline">
+                  Hi, <span className="font-semibold text-white">{user.name.split(" ")[0]}</span>
+                </span>
+                <Link
+                  href="/dashboard"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-xs font-semibold shadow-md shadow-blue-600/20 transition-all duration-200"
+                >
+                  <span>Open Workspace</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
               </div>
-              <h2 className="text-xl font-bold text-slate-800 mb-1.5">
-                Initializing Autonomous Fleet...
-              </h2>
-              <p className="text-xs text-slate-500 max-w-md mb-6 leading-relaxed">
-                Setting up Turn 1 for <span className="font-semibold text-slate-800">{activeProject?.name || "Project"}</span> in{" "}
-                <span className="font-mono text-blue-600">{activeRepo}</span>. Exploring codebase and preparing task execution graph.
-              </p>
-            </div>
-          ) : (
-            <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center text-slate-500 n8n-canvas-bg">
-              <div className="w-14 h-14 rounded-2xl bg-white border border-slate-200/90 shadow-sm flex items-center justify-center mb-4">
-                <Sparkles className="w-7 h-7 text-blue-600" />
-              </div>
-              <h2 className="text-xl font-bold text-slate-800 mb-1.5">
-                {activeProject ? activeProject.name : "Workspace Ready"}
-              </h2>
-              <p className="text-xs text-slate-500 max-w-md mb-2 leading-relaxed">
-                Directory: <span className="font-mono text-blue-600 font-semibold">{activeRepo}</span>
-              </p>
-              <p className="text-xs text-slate-500 max-w-md mb-6 leading-relaxed">
-                Type your instructions in the command bar below to begin. Crewline will explore the codebase, spawn specialized agent tracks, and execute verified changes.
-              </p>
-              <button
-                onClick={() => setIsNewProjectModalOpen(true)}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold shadow-xs transition-colors cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5 text-blue-600" />
-                <span>Switch or Create Project</span>
-              </button>
-            </div>
-          )}
+            ) : (
+              <>
+                <Link
+                  href="/login"
+                  className="px-3.5 py-1.5 rounded-xl text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-900 border border-slate-800 transition-colors"
+                >
+                  Sign In
+                </Link>
+                <Link
+                  href="/signup"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-xs font-semibold shadow-md shadow-blue-600/25 transition-all"
+                >
+                  <span>Get Started</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </Link>
+              </>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {/* 2. Hero Section */}
+      <section className="relative z-10 pt-16 pb-20 sm:pt-24 sm:pb-28 px-4 sm:px-8 max-w-7xl mx-auto text-center">
+        {/* Announcement Pill */}
+        <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-300 text-xs font-medium mb-6 animate-in fade-in duration-300">
+          <span className="w-2 h-2 rounded-full bg-blue-400 animate-pulse" />
+          <span>Autonomous Multi-Agent SWE Platform</span>
+          <span className="text-slate-500">•</span>
+          <span className="text-slate-400 text-[11px]">Powered by Convex & LangGraph</span>
         </div>
 
-        {/* 3. Permanent Bottom Command Bar (Claude / Cursor Style Multi-Turn) */}
-        <PersistentCommandBar
-          activeRepo={activeRepo}
-          onChangeRepo={(newRepo) => {
-            setActiveRepo(newRepo);
-            handleNewSession();
-          }}
-          isRunning={isRunning}
-          activeStatus={selectedRun?.status}
-          turnCount={turnCount}
-          onSubmitPrompt={handlePromptSubmit}
-          onStop={handleStopTask}
-        />
+        {/* Hero Title */}
+        <h1 className="text-4xl sm:text-6xl lg:text-7xl font-extrabold text-white tracking-tight max-w-4xl mx-auto leading-[1.1] mb-6">
+          Ship Software Autonomously with{" "}
+          <span className="bg-gradient-to-r from-blue-400 via-indigo-300 to-blue-200 bg-clip-text text-transparent">
+            Specialized AI Fleets
+          </span>
+        </h1>
 
-        {/* 4. Slide-Over Node Inspector Drawer */}
-        <NodeInspectorDrawer
-          node={selectedNodeData || activeNodeData}
-          run={selectedRun}
-          onClose={() => {
-            setSelectedNodeId(null);
-            setSelectedNodeData(null);
-          }}
-        />
+        {/* Hero Subtitle */}
+        <p className="text-sm sm:text-lg text-slate-400 max-w-2xl mx-auto leading-relaxed mb-8">
+          Crewline transforms high-level engineering goals into self-healing, multi-agent workflows.
+          Codebase indexing, AST analysis, automated verification, and human-in-the-loop governance.
+        </p>
 
-        {/* 5. Slide-Over Runs & Turns History Drawer */}
-        {isHistoryDrawerOpen && (
-          <div className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-xs animate-in fade-in duration-150">
-            <div className="w-80 sm:w-96 bg-white border-l border-slate-200 h-full shadow-2xl flex flex-col animate-in slide-in-from-right duration-200">
-              <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
-                <div className="flex items-center gap-2">
-                  <History className="w-4 h-4 text-blue-600" />
-                  <h3 className="font-bold text-slate-800 text-sm">Turns & History</h3>
-                  <span className="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[11px] font-bold">
-                    {runs.length}
-                  </span>
+        {/* CTA Buttons */}
+        <div className="flex flex-col sm:flex-row items-center justify-center gap-3.5 mb-14">
+          <Link
+            href="/dashboard"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-sm font-semibold shadow-xl shadow-blue-600/30 transition-all duration-200 group"
+          >
+            <span>Launch Workspace</span>
+            <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
+          </Link>
+
+          {!user && (
+            <Link
+              href="/signup"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-slate-200 text-sm font-medium transition-all"
+            >
+              <span>Create Account (Free)</span>
+            </Link>
+          )}
+
+          <a
+            href="#features"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-5 py-3.5 rounded-2xl text-slate-400 hover:text-white text-sm font-medium transition-colors"
+          >
+            <span>Learn How It Works</span>
+            <ChevronRight className="w-4 h-4" />
+          </a>
+        </div>
+
+        {/* Hero Interactive Workspace Preview Card */}
+        <div className="relative max-w-5xl mx-auto rounded-3xl p-1.5 bg-gradient-to-b from-slate-700/50 via-slate-800/20 to-transparent shadow-2xl">
+          <div className="bg-slate-950/90 rounded-[22px] border border-slate-800/90 overflow-hidden shadow-2xl">
+            {/* Window bar */}
+            <div className="px-4 py-3 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="w-3 h-3 rounded-full bg-rose-500/80" />
+                <span className="w-3 h-3 rounded-full bg-amber-500/80" />
+                <span className="w-3 h-3 rounded-full bg-emerald-500/80" />
+                <span className="ml-2 text-[11px] font-mono text-slate-400">
+                  crewline-fleet://workspace/math_calculator
+                </span>
+              </div>
+              <div className="flex items-center gap-2 text-[11px] font-mono text-slate-400">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                <span>Turn 1 Verified</span>
+              </div>
+            </div>
+
+            {/* Visual Canvas Simulation */}
+            <div className="p-6 sm:p-8 grid grid-cols-1 md:grid-cols-5 gap-3 relative text-left">
+              {/* Node 1 */}
+              <div className="bg-slate-900/90 border border-cyan-500/30 rounded-2xl p-4 space-y-2">
+                <div className="w-8 h-8 rounded-xl bg-cyan-500/20 text-cyan-400 flex items-center justify-center">
+                  <FolderTree className="w-4 h-4" />
                 </div>
-                <button
-                  onClick={() => setIsHistoryDrawerOpen(false)}
-                  className="p-1 rounded-lg hover:bg-slate-200 text-slate-400 hover:text-slate-700 transition-colors cursor-pointer"
-                >
-                  <X className="w-5 h-5" />
-                </button>
+                <div className="text-xs font-bold text-white">1. Indexer</div>
+                <div className="text-[11px] text-slate-400">Tree-sitter AST & symbol extraction</div>
+                <span className="inline-block px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-300 text-[10px] font-mono">
+                  Indexed 42 files
+                </span>
               </div>
 
-              <div className="flex-1 overflow-y-auto">
-                <RunList
-                  runs={runs}
-                  selectedRunId={activeRunId}
-                  onSelectRun={(id) => {
-                    setSelectedRunId(id);
-                    setIsHistoryDrawerOpen(false);
-                    setSelectedNodeId(null);
-                  }}
-                />
+              {/* Node 2 */}
+              <div className="bg-slate-900/90 border border-purple-500/30 rounded-2xl p-4 space-y-2">
+                <div className="w-8 h-8 rounded-xl bg-purple-500/20 text-purple-400 flex items-center justify-center">
+                  <Bot className="w-4 h-4" />
+                </div>
+                <div className="text-xs font-bold text-white">2. Supervisor</div>
+                <div className="text-[11px] text-slate-400">Task decomposition & fleet dispatch</div>
+                <span className="inline-block px-2 py-0.5 rounded-full bg-purple-500/10 text-purple-300 text-[10px] font-mono">
+                  2 Sub-agents
+                </span>
+              </div>
+
+              {/* Node 3 */}
+              <div className="bg-slate-900/90 border border-blue-500/30 rounded-2xl p-4 space-y-2">
+                <div className="w-8 h-8 rounded-xl bg-blue-500/20 text-blue-400 flex items-center justify-center">
+                  <Code2 className="w-4 h-4" />
+                </div>
+                <div className="text-xs font-bold text-white">3. Coder Agent</div>
+                <div className="text-[11px] text-slate-400">Targeted unified git patch synthesis</div>
+                <span className="inline-block px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-300 text-[10px] font-mono">
+                  +18 / -4 lines
+                </span>
+              </div>
+
+              {/* Node 4 */}
+              <div className="bg-slate-900/90 border border-amber-500/30 rounded-2xl p-4 space-y-2">
+                <div className="w-8 h-8 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center">
+                  <ShieldCheck className="w-4 h-4" />
+                </div>
+                <div className="text-xs font-bold text-white">4. HITL Risk Gate</div>
+                <div className="text-[11px] text-slate-400">Real-time evaluator safety check</div>
+                <span className="inline-block px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-300 text-[10px] font-mono">
+                  Auto-Approved
+                </span>
+              </div>
+
+              {/* Node 5 */}
+              <div className="bg-slate-900/90 border border-emerald-500/30 rounded-2xl p-4 space-y-2">
+                <div className="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
+                  <CheckCircle2 className="w-4 h-4" />
+                </div>
+                <div className="text-xs font-bold text-white">5. Test Sandbox</div>
+                <div className="text-[11px] text-slate-400">Docker sandbox & pytest execution</div>
+                <span className="inline-block px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-300 text-[10px] font-mono">
+                  3/3 Passed
+                </span>
               </div>
             </div>
           </div>
-        )}
+        </div>
+      </section>
 
-        {/* 6. Slide-Over Interactive Codebase Explorer Drawer */}
-        <CodebaseExplorerDrawer
-          isOpen={isCodebaseExplorerOpen}
-          onClose={() => setIsCodebaseExplorerOpen(false)}
-          activeRepo={activeRepo}
-        />
-      </div>
+      {/* 3. Core Features Grid */}
+      <section id="features" className="py-20 px-4 sm:px-8 max-w-7xl mx-auto border-t border-slate-800/80">
+        <div className="text-center space-y-3 mb-16">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-500/10 text-blue-400 text-xs font-semibold">
+            <Zap className="w-3.5 h-3.5" />
+            <span>Built For Autonomous Engineering</span>
+          </div>
+          <h2 className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">
+            Engineered for Precision, Safety & Scale
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-400 max-w-xl mx-auto">
+            Traditional AI code generators hallucinate file paths and break codebases. Crewline treats engineering as a verified, observable system.
+          </p>
+        </div>
 
-      {/* 7. New Project Modal Dialog */}
-      <NewProjectModal
-        isOpen={isNewProjectModalOpen}
-        onClose={() => setIsNewProjectModalOpen(false)}
-        onCreateProject={handleCreateProject}
-        defaultRepo={activeRepo}
-      />
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {/* Feature 1 */}
+          <div className="p-6 rounded-3xl bg-slate-900/60 border border-slate-800 hover:border-blue-500/40 transition-all duration-200 space-y-3">
+            <div className="w-10 h-10 rounded-2xl bg-blue-500/10 border border-blue-500/20 text-blue-400 flex items-center justify-center">
+              <Layers className="w-5 h-5" />
+            </div>
+            <h3 className="text-base font-bold text-white">Continuous Multi-Turn Memory</h3>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              Iteratively refine code turn-by-turn. Crewline remembers past tool executions, test outputs, and rollback history across the entire session.
+            </p>
+          </div>
+
+          {/* Feature 2 */}
+          <div className="p-6 rounded-3xl bg-slate-900/60 border border-slate-800 hover:border-cyan-500/40 transition-all duration-200 space-y-3">
+            <div className="w-10 h-10 rounded-2xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-400 flex items-center justify-center">
+              <FolderTree className="w-5 h-5" />
+            </div>
+            <h3 className="text-base font-bold text-white">Intelligent Codebase Indexing</h3>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              Tree-sitter AST extraction discovers functions, classes, and cross-file dependencies so agents never guess function names or imports.
+            </p>
+          </div>
+
+          {/* Feature 3 */}
+          <div className="p-6 rounded-3xl bg-slate-900/60 border border-slate-800 hover:border-amber-500/40 transition-all duration-200 space-y-3">
+            <div className="w-10 h-10 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center">
+              <ShieldCheck className="w-5 h-5" />
+            </div>
+            <h3 className="text-base font-bold text-white">Human-In-The-Loop Risk Gate</h3>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              Automated risk evaluation gates high-impact actions like destructive file deletions, package updates, or security-sensitive changes for your review.
+            </p>
+          </div>
+
+          {/* Feature 4 */}
+          <div className="p-6 rounded-3xl bg-slate-900/60 border border-slate-800 hover:border-emerald-500/40 transition-all duration-200 space-y-3">
+            <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center">
+              <Terminal className="w-5 h-5" />
+            </div>
+            <h3 className="text-base font-bold text-white">Self-Healing Test Sandbox</h3>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              Every unified git patch is executed inside an isolated sandbox with automated pytest/PlatformIO checks. If tests fail, agents auto-correct with exact stack traces.
+            </p>
+          </div>
+
+          {/* Feature 5 */}
+          <div className="p-6 rounded-3xl bg-slate-900/60 border border-slate-800 hover:border-purple-500/40 transition-all duration-200 space-y-3">
+            <div className="w-10 h-10 rounded-2xl bg-purple-500/10 border border-purple-500/20 text-purple-400 flex items-center justify-center">
+              <GitMerge className="w-5 h-5" />
+            </div>
+            <h3 className="text-base font-bold text-white">ChatGPT-Style Project Hub</h3>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              Switch smoothly between multiple repositories and projects. All turns, step logs, AST trees, and chat sessions are preserved in Convex.
+            </p>
+          </div>
+
+          {/* Feature 6 */}
+          <div className="p-6 rounded-3xl bg-slate-900/60 border border-slate-800 hover:border-indigo-500/40 transition-all duration-200 space-y-3">
+            <div className="w-10 h-10 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 flex items-center justify-center">
+              <Lock className="w-5 h-5" />
+            </div>
+            <h3 className="text-base font-bold text-white">Hardened Authentication</h3>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              Zero plaintext passwords. Powered by PBKDF2 with SHA-256 and unique cryptographic salts, plus official Google Identity Services OAuth integration.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* 4. Architecture Section */}
+      <section id="architecture" className="py-20 px-4 sm:px-8 max-w-7xl mx-auto border-t border-slate-800/80">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
+          <div className="space-y-5 text-left">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-500/10 text-indigo-400 text-xs font-semibold">
+              <Cpu className="w-3.5 h-3.5" />
+              <span>Observable Agent Graph</span>
+            </div>
+            <h2 className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">
+              A Transparent, Inspectable Workflow Pipeline
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
+              Click on any node in the reactive workflow canvas to inspect exactly what the agent explored, what sub-tasks it spawned, the unified git diff generated, and the raw sandbox logs.
+            </p>
+
+            <div className="space-y-3 pt-2">
+              <div className="flex items-start gap-3">
+                <div className="w-6 h-6 rounded-lg bg-blue-500/10 text-blue-400 flex items-center justify-center shrink-0 mt-0.5">
+                  <CheckCircle2 className="w-4 h-4" />
+                </div>
+                <div>
+                  <h4 className="text-xs font-bold text-white">Full AST Symbol Resolution</h4>
+                  <p className="text-[11px] text-slate-400">Interactive code drawer lets you view functions, docstrings, and cross-file callers.</p>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-3">
+                <div className="w-6 h-6 rounded-lg bg-blue-500/10 text-blue-400 flex items-center justify-center shrink-0 mt-0.5">
+                  <CheckCircle2 className="w-4 h-4" />
+                </div>
+                <div>
+                  <h4 className="text-xs font-bold text-white">Zero Dirty Repositories</h4>
+                  <p className="text-[11px] text-slate-400">If a task is stopped or tests fail, git working copies are immediately reset and rolled back.</p>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-3">
+                <div className="w-6 h-6 rounded-lg bg-blue-500/10 text-blue-400 flex items-center justify-center shrink-0 mt-0.5">
+                  <CheckCircle2 className="w-4 h-4" />
+                </div>
+                <div>
+                  <h4 className="text-xs font-bold text-white">Reactive Convex Sync</h4>
+                  <p className="text-[11px] text-slate-400">Zero polling. WebSockets stream every agent thought, step token, and approval request instantly.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="p-6 rounded-3xl bg-slate-900/70 border border-slate-800 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+              <span className="text-xs font-bold text-white uppercase tracking-wider">Fleet Execution Stages</span>
+              <span className="text-[11px] font-mono text-emerald-400">All Systems Nominal</span>
+            </div>
+
+            <div className="space-y-2.5 text-xs">
+              <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800 flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-2 h-2 rounded-full bg-cyan-400" />
+                  <span className="font-semibold text-white">Stage 1: Tree-sitter Code Indexing</span>
+                </div>
+                <span className="text-slate-500 font-mono text-[11px]">0.4s</span>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800 flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-2 h-2 rounded-full bg-purple-400" />
+                  <span className="font-semibold text-white">Stage 2: Lead Supervisor Planning</span>
+                </div>
+                <span className="text-slate-500 font-mono text-[11px]">1.2s</span>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800 flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-2 h-2 rounded-full bg-blue-400" />
+                  <span className="font-semibold text-white">Stage 3: Targeted Coder Patch Synthesis</span>
+                </div>
+                <span className="text-slate-500 font-mono text-[11px]">2.1s</span>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800 flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-2 h-2 rounded-full bg-amber-400" />
+                  <span className="font-semibold text-white">Stage 4: AST Security & Risk Gate</span>
+                </div>
+                <span className="text-slate-500 font-mono text-[11px]">0.3s</span>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800 flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                  <span className="font-semibold text-white">Stage 5: Sandbox Test & Convergence</span>
+                </div>
+                <span className="text-slate-500 font-mono text-[11px]">1.8s</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 5. Call To Action Banner */}
+      <section className="py-20 px-4 sm:px-8 max-w-5xl mx-auto text-center relative z-10">
+        <div className="p-8 sm:p-14 rounded-3xl bg-gradient-to-b from-blue-950/60 via-slate-900/80 to-slate-950 border border-blue-500/20 shadow-2xl relative overflow-hidden space-y-6">
+          <div className="w-12 h-12 mx-auto rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-lg shadow-blue-500/30">
+            <Sparkles className="w-6 h-6" />
+          </div>
+
+          <h2 className="text-3xl sm:text-5xl font-extrabold text-white tracking-tight">
+            Ready to Build with Autonomous Agents?
+          </h2>
+
+          <p className="text-xs sm:text-sm text-slate-400 max-w-xl mx-auto leading-relaxed">
+            Create your account in seconds, select a workspace repository, and let Crewline plan, write, and verify your next software feature.
+          </p>
+
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+            <Link
+              href="/dashboard"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-sm font-semibold shadow-xl shadow-blue-600/30 transition-all cursor-pointer"
+            >
+              <span>Launch Workspace</span>
+              <ArrowRight className="w-4 h-4" />
+            </Link>
+
+            {!user && (
+              <Link
+                href="/signup"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-white text-sm font-medium transition-all"
+              >
+                <span>Create Free Account</span>
+              </Link>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* 6. Footer */}
+      <footer className="border-t border-slate-900 bg-slate-950 py-10 px-4 sm:px-8 text-center text-xs text-slate-500">
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="flex items-center gap-2">
+            <div className="w-6 h-6 rounded-lg bg-blue-600 flex items-center justify-center text-white text-xs font-bold">
+              <Sparkles className="w-3 h-3" />
+            </div>
+            <span className="font-bold text-slate-300">Crewline</span>
+            <span>• Autonomous Multi-Agent SWE Platform</span>
+          </div>
+
+          <div className="flex items-center gap-6">
+            <Link href="/login" className="hover:text-slate-300 transition-colors">
+              Sign In
+            </Link>
+            <Link href="/signup" className="hover:text-slate-300 transition-colors">
+              Sign Up
+            </Link>
+            <Link href="/dashboard" className="hover:text-slate-300 transition-colors">
+              Workspace
+            </Link>
+          </div>
+
+          <div className="text-[11px] text-slate-600">
+            © {new Date().getFullYear()} Crewline. Built with Next.js & Convex.
+          </div>
+        </div>
+      </footer>
     </div>
   );
 }

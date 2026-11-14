@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import Link from "next/link";
 import {
   Sparkles,
   FolderCode,
@@ -15,6 +16,8 @@ import {
   FolderTree,
   Square,
   PanelLeft,
+  LogOut,
+  User,
 } from "lucide-react";
 
 interface WorkspaceHeaderProps {
@@ -25,6 +28,8 @@ interface WorkspaceHeaderProps {
   totalRuns: number;
   projectName?: string;
   isSidebarOpen?: boolean;
+  user?: { name: string; email: string; avatarUrl?: string } | null;
+  onLogout?: () => void;
   onToggleSidebar?: () => void;
   onOpenNewProject?: () => void;
   onOpenHistory: () => void;
@@ -41,6 +46,8 @@ export function WorkspaceHeader({
   totalRuns,
   projectName,
   isSidebarOpen,
+  user,
+  onLogout,
   onToggleSidebar,
   onOpenNewProject,
   onOpenHistory,
@@ -63,14 +70,14 @@ export function WorkspaceHeader({
             </button>
           )}
 
-          <div className="flex items-center gap-2 shrink-0">
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-sm shadow-blue-500/20">
+          <Link href="/" className="flex items-center gap-2 shrink-0 group" title="Return to Landing Page">
+            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-sm shadow-blue-500/20 group-hover:scale-105 transition-transform">
               <Sparkles className="w-4 h-4" />
             </div>
             <span className="font-bold text-slate-900 text-sm tracking-tight hidden sm:inline">
               Crewline
             </span>
-          </div>
+          </Link>
 
           <div className="h-4 w-px bg-slate-200 shrink-0 hidden sm:block" />
 
@@ -190,6 +197,47 @@ export function WorkspaceHeader({
             <Plus className="w-3.5 h-3.5 text-slate-400" />
             <span className="hidden sm:inline">New Turn</span>
           </button>
+
+          {/* User Profile or Sign In Link */}
+          {user ? (
+            <div className="flex items-center gap-1.5 pl-1.5 border-l border-slate-200">
+              <div
+                className="w-7 h-7 rounded-lg bg-gradient-to-tr from-blue-600 to-indigo-600 text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-xs"
+                title={user.email}
+              >
+                {user.avatarUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={user.avatarUrl}
+                    alt={user.name}
+                    className="w-full h-full rounded-lg object-cover"
+                  />
+                ) : (
+                  user.name.charAt(0).toUpperCase()
+                )}
+              </div>
+              <span className="text-xs font-semibold text-slate-700 hidden lg:inline max-w-[100px] truncate">
+                {user.name.split(" ")[0]}
+              </span>
+              {onLogout && (
+                <button
+                  onClick={onLogout}
+                  title="Sign out of Crewline"
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          ) : (
+            <Link
+              href="/login"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-xs transition-colors"
+            >
+              <User className="w-3.5 h-3.5" />
+              <span>Sign In</span>
+            </Link>
+          )}
         </div>
       </div>
     </header>
