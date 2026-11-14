@@ -9,6 +9,7 @@
  */
 
 import type * as approvals from "../approvals.js";
+import type * as projects from "../projects.js";
 import type * as runs from "../runs.js";
 import type * as steps from "../steps.js";
 
@@ -20,6 +21,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   approvals: typeof approvals;
+  projects: typeof projects;
   runs: typeof runs;
   steps: typeof steps;
 }>;

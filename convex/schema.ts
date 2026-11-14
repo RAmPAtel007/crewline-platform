@@ -60,4 +60,16 @@ export default defineSchema({
     createdAt: v.string(),
     resolvedAt: v.optional(v.string()),
   }).index("by_runId", ["runId"]),
+
+  projects: defineTable({
+    name: v.string(),
+    repoPath: v.string(),
+    sessionId: v.string(),
+    description: v.optional(v.string()),
+    targetType: v.optional(v.union(v.literal("software"), v.literal("esp32"))),
+    createdAt: v.string(),
+    updatedAt: v.string(),
+  })
+    .index("by_sessionId", ["sessionId"])
+    .index("by_updatedAt", ["updatedAt"]),
 });

@@ -1,9 +1,9 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import { useQuery, useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
-import { Id } from "convex/_generated/dataModel";
+import type { Id } from "convex/_generated/dataModel";
 
 import { RunList } from "@/components/RunList";
 import type { RunItem } from "@/components/RunList";
@@ -12,38 +12,104 @@ import { WorkspaceHeader } from "@/components/canvas/WorkspaceHeader";
 import { PersistentCommandBar } from "@/components/canvas/PersistentCommandBar";
 import { NodeInspectorDrawer } from "@/components/canvas/NodeInspectorDrawer";
 import { CodebaseExplorerDrawer } from "@/components/canvas/CodebaseExplorerDrawer";
-import { X, History, Sparkles, FolderCode, Loader2 } from "lucide-react";
+import { ProjectSidebar, type ProjectItem } from "@/components/canvas/ProjectSidebar";
+import { NewProjectModal } from "@/components/canvas/NewProjectModal";
+import { X, History, Sparkles, FolderCode, Loader2, Plus, ArrowRight } from "lucide-react";
 
 export default function DashboardPage() {
   const [activeRepo, setActiveRepo] = useState<string>("toy_repos/math_calculator");
   const [sessionId, setSessionId] = useState<string>("sess-default");
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
+  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
+  const [isNewProjectModalOpen, setIsNewProjectModalOpen] = useState<boolean>(false);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedNodeData, setSelectedNodeData] = useState<any>(null);
   const [isHistoryDrawerOpen, setIsHistoryDrawerOpen] = useState<boolean>(false);
   const [isCodebaseExplorerOpen, setIsCodebaseExplorerOpen] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [localProjects, setLocalProjects] = useState<ProjectItem[]>([]);
 
+  // Convex Mutations & Queries for Projects & Runs
+  const cancelRunMutation = useMutation(api.runs.cancelRun);
+  const createProjectMutation = useMutation(api.projects.createProject);
+  const deleteProjectMutation = useMutation(api.projects.deleteProject);
+  const touchProjectMutation = useMutation(api.projects.touchProject);
+
+  const rawProjects = useQuery(api.projects.listProjects);
+
+  // Synchronize Convex projects with local cache and state
   useEffect(() => {
     try {
-      const saved = sessionStorage.getItem("crewline_session_id");
-      if (saved) {
-        setSessionId(saved);
+      const cached = localStorage.getItem("crewline_projects_cache");
+      if (cached) {
+        setLocalProjects(JSON.parse(cached));
+      }
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    if (rawProjects && Array.isArray(rawProjects)) {
+      setLocalProjects(rawProjects as unknown as ProjectItem[]);
+      try {
+        localStorage.setItem("crewline_projects_cache", JSON.stringify(rawProjects));
+      } catch {}
+    }
+  }, [rawProjects]);
+
+  // Initial load: Check if user has an active project or prompt for project name
+  useEffect(() => {
+    try {
+      const hasInit = localStorage.getItem("crewline_has_initialized");
+      const savedProjectId = localStorage.getItem("crewline_active_project_id");
+      const savedSession = sessionStorage.getItem("crewline_session_id");
+
+      if (savedSession) {
+        setSessionId(savedSession);
       } else {
         const generated = `sess-${Math.random().toString(36).substring(2, 9)}`;
         sessionStorage.setItem("crewline_session_id", generated);
         setSessionId(generated);
       }
+
+      if (savedProjectId) {
+        setActiveProjectId(savedProjectId);
+      }
+
+      // If user is completely new (no initialized marker), pop up the project setup modal initially!
+      if (!hasInit) {
+        setIsNewProjectModalOpen(true);
+        localStorage.setItem("crewline_has_initialized", "true");
+      }
     } catch {
-      setSessionId(`sess-${Math.random().toString(36).substring(2, 9)}`);
+      const generated = `sess-${Math.random().toString(36).substring(2, 9)}`;
+      setSessionId(generated);
     }
   }, []);
-
-  const cancelRunMutation = useMutation(api.runs.cancelRun);
 
   // 1. Real-Time Query: List of all runs
   const rawRuns = useQuery(api.runs.listRuns);
   const runs = (rawRuns || []) as unknown as RunItem[];
+
+  // Active Project resolution
+  const activeProject = useMemo(() => {
+    return (
+      localProjects.find(
+        (p) => (p._id && p._id === activeProjectId) || p.sessionId === sessionId
+      ) || null
+    );
+  }, [localProjects, activeProjectId, sessionId]);
+
+  // Combined projects list with live turn counts from runs
+  const projectsWithCounts = useMemo(() => {
+    return localProjects.map((p) => {
+      const pRuns = runs.filter((r: any) => r.sessionId === p.sessionId);
+      return {
+        ...p,
+        turnCount: pRuns.length,
+      };
+    });
+  }, [localProjects, runs]);
 
   // Filter runs belonging strictly to the current workspace session
   const sessionRuns = useMemo(() => {
@@ -55,10 +121,7 @@ export default function DashboardPage() {
     return [...sessionRuns].reverse();
   }, [sessionRuns]);
 
-  // Active run selection:
-  // - If user explicitly selected a run from history drawer, view that run
-  // - Otherwise, select the latest run from the current session
-  // - If current session has no runs yet, null (clean fresh workspace canvas!)
+  // Active run selection
   const activeRunId = selectedRunId || (sessionRuns.length > 0 ? sessionRuns[0]._id : null);
   const selectedRun = activeRunId ? (runs.find((r) => r._id === activeRunId) || null) : null;
 
@@ -89,19 +152,132 @@ export default function DashboardPage() {
 
   const combinedSteps = allSessionSteps.length > 0 ? allSessionSteps : steps;
 
+  // Project Creation Handler
+  const handleCreateProject = async (
+    name: string,
+    repoPath: string,
+    targetType: "software" | "esp32"
+  ) => {
+    const newSession = `sess-${Math.random().toString(36).substring(2, 9)}`;
+    const now = new Date().toISOString();
+
+    try {
+      const projId = await createProjectMutation({
+        name,
+        repoPath,
+        sessionId: newSession,
+        targetType,
+      });
+
+      const newProjItem: ProjectItem = {
+        _id: projId as string,
+        name,
+        repoPath,
+        sessionId: newSession,
+        targetType,
+        createdAt: now,
+        updatedAt: now,
+        turnCount: 0,
+      };
+
+      setLocalProjects((prev) => [newProjItem, ...prev]);
+      setActiveProjectId(projId as string);
+      setSessionId(newSession);
+      setActiveRepo(repoPath);
+      setSelectedRunId(null);
+      setSelectedNodeId(null);
+
+      localStorage.setItem("crewline_active_project_id", projId as string);
+      sessionStorage.setItem("crewline_session_id", newSession);
+    } catch (err) {
+      // Fallback local storage creation if Convex is offline
+      const fallbackId = `proj-${Math.random().toString(36).substring(2, 9)}`;
+      const newProjItem: ProjectItem = {
+        _id: fallbackId,
+        name,
+        repoPath,
+        sessionId: newSession,
+        targetType,
+        createdAt: now,
+        updatedAt: now,
+        turnCount: 0,
+      };
+
+      const updated = [newProjItem, ...localProjects];
+      setLocalProjects(updated);
+      localStorage.setItem("crewline_projects_cache", JSON.stringify(updated));
+      setActiveProjectId(fallbackId);
+      setSessionId(newSession);
+      setActiveRepo(repoPath);
+      setSelectedRunId(null);
+      setSelectedNodeId(null);
+
+      localStorage.setItem("crewline_active_project_id", fallbackId);
+      sessionStorage.setItem("crewline_session_id", newSession);
+    }
+  };
+
+  // Project Selection Handler
+  const handleSelectProject = (project: ProjectItem) => {
+    setActiveProjectId(project._id || project.sessionId);
+    setSessionId(project.sessionId);
+    setActiveRepo(project.repoPath);
+    setSelectedRunId(null);
+    setSelectedNodeId(null);
+
+    try {
+      if (project._id) localStorage.setItem("crewline_active_project_id", project._id);
+      sessionStorage.setItem("crewline_session_id", project.sessionId);
+    } catch {}
+  };
+
+  // Delete Project Handler
+  const handleDeleteProject = async (project: ProjectItem) => {
+    if (project._id) {
+      try {
+        await deleteProjectMutation({ projectId: project._id as Id<"projects"> });
+      } catch {}
+    }
+
+    const updated = localProjects.filter(
+      (p) => p.sessionId !== project.sessionId && p._id !== project._id
+    );
+    setLocalProjects(updated);
+    try {
+      localStorage.setItem("crewline_projects_cache", JSON.stringify(updated));
+    } catch {}
+
+    // If active project was deleted, switch to the next available or start fresh
+    if (activeProjectId === project._id || sessionId === project.sessionId) {
+      if (updated.length > 0) {
+        handleSelectProject(updated[0]);
+      } else {
+        handleNewSession();
+      }
+    }
+  };
+
   // Submit Prompt Handler (Continuous Multi-Turn)
   const handlePromptSubmit = async (promptText: string) => {
     setIsSubmitting(true);
     const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || "http://127.0.0.1:8000";
 
     try {
+      // Touch project in Convex to update timestamp and description
+      try {
+        await touchProjectMutation({
+          sessionId,
+          description: promptText.slice(0, 120),
+        });
+      } catch {}
+
       const res = await fetch(`${backendUrl}/api/tasks`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           repo_path_or_url: activeRepo.trim(),
           task_description: promptText.trim(),
-          target_type: selectedRun?.targetType || "software",
+          target_type: activeProject?.targetType || selectedRun?.targetType || "software",
           max_attempts: 3,
           background: true,
           session_id: sessionId,
@@ -297,126 +473,168 @@ export default function DashboardPage() {
   const turnCount = sessionRuns.length > 0 ? sessionRuns.length : (isSubmitting ? 1 : 0);
 
   return (
-    <div className="h-screen w-screen flex flex-col bg-slate-50 overflow-hidden font-sans relative">
-      {/* 1. Top Workspace Header (Persistent Project & Session Context) */}
-      <WorkspaceHeader
-        activeRepo={activeRepo}
-        sessionId={sessionId}
-        turnCount={turnCount}
-        activeStatus={selectedRun?.status}
-        totalRuns={runs.length}
-        onOpenHistory={() => setIsHistoryDrawerOpen(true)}
-        onNewSession={handleNewSession}
-        onOpenCodebaseExplorer={() => setIsCodebaseExplorerOpen(true)}
-        onStop={handleStopTask}
+    <div className="h-screen w-screen flex bg-slate-50 overflow-hidden font-sans relative">
+      {/* 0. ChatGPT-Style Project Sidebar */}
+      <ProjectSidebar
+        isOpen={isSidebarOpen}
+        onToggle={() => setIsSidebarOpen((prev) => !prev)}
+        projects={projectsWithCounts}
+        activeProjectId={activeProjectId}
+        activeSessionId={sessionId}
+        onSelectProject={handleSelectProject}
+        onOpenNewProject={() => setIsNewProjectModalOpen(true)}
+        onDeleteProject={handleDeleteProject}
       />
 
-      {/* 2. Main Visual Canvas Area */}
-      <div className="flex-1 w-full h-full relative pt-12 pb-32">
-        {selectedRun ? (
-          <WorkflowCanvas
-            run={selectedRun}
-            runs={sessionRunsChronological.length > 0 ? sessionRunsChronological : [selectedRun]}
-            steps={combinedSteps}
-            selectedNodeId={selectedNodeId}
-            onSelectNode={(nodeId, nodeData) => {
-              setSelectedNodeId(nodeId);
-              if (nodeData) setSelectedNodeData(nodeData);
-            }}
-            activeRepo={activeRepo}
-            sessionId={sessionId}
-          />
-        ) : isSubmitting ? (
-          <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center text-slate-500 n8n-canvas-bg">
-            <div className="w-14 h-14 rounded-2xl bg-white border border-slate-200/90 shadow-sm flex items-center justify-center mb-4">
-              <Loader2 className="w-7 h-7 text-blue-600 animate-spin" />
-            </div>
-            <h2 className="text-xl font-bold text-slate-800 mb-1.5">
-              Initializing Autonomous Fleet...
-            </h2>
-            <p className="text-xs text-slate-500 max-w-md mb-6 leading-relaxed">
-              Setting up Turn 1 in <span className="font-mono text-blue-600">{activeRepo}</span>. Exploring codebase and preparing task execution graph.
-            </p>
-          </div>
-        ) : (
-          <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center text-slate-500 n8n-canvas-bg">
-            <div className="w-14 h-14 rounded-2xl bg-white border border-slate-200/90 shadow-sm flex items-center justify-center mb-4">
-              <Sparkles className="w-7 h-7 text-blue-600" />
-            </div>
-            <h2 className="text-xl font-bold text-slate-800 mb-1.5">
-              Workspace Ready: <span className="font-mono text-blue-600">{activeRepo}</span>
-            </h2>
-            <p className="text-xs text-slate-500 max-w-md mb-6 leading-relaxed">
-              Type your task in the command bar below to begin. Crewline will explore the codebase, spawn agents, and continuously work in this repository.
-            </p>
-          </div>
-        )}
-      </div>
+      {/* Main Canvas & Work Area */}
+      <div
+        className={`flex-1 flex flex-col h-full min-w-0 transition-all duration-300 ease-in-out relative ${
+          isSidebarOpen ? "md:ml-72 sm:md:ml-80" : "ml-0"
+        }`}
+      >
+        {/* 1. Top Workspace Header (Persistent Project & Session Context) */}
+        <WorkspaceHeader
+          activeRepo={activeRepo}
+          sessionId={sessionId}
+          turnCount={turnCount}
+          activeStatus={selectedRun?.status}
+          totalRuns={runs.length}
+          projectName={activeProject?.name}
+          isSidebarOpen={isSidebarOpen}
+          onToggleSidebar={() => setIsSidebarOpen((prev) => !prev)}
+          onOpenNewProject={() => setIsNewProjectModalOpen(true)}
+          onOpenHistory={() => setIsHistoryDrawerOpen(true)}
+          onNewSession={handleNewSession}
+          onOpenCodebaseExplorer={() => setIsCodebaseExplorerOpen(true)}
+          onStop={handleStopTask}
+        />
 
-      {/* 3. Permanent Bottom Command Bar (Claude / Cursor Style Multi-Turn) */}
-      <PersistentCommandBar
-        activeRepo={activeRepo}
-        onChangeRepo={(newRepo) => {
-          setActiveRepo(newRepo);
-          handleNewSession();
-        }}
-        isRunning={isRunning}
-        activeStatus={selectedRun?.status}
-        turnCount={turnCount}
-        onSubmitPrompt={handlePromptSubmit}
-        onStop={handleStopTask}
-      />
-
-      {/* 4. Slide-Over Node Inspector Drawer */}
-      <NodeInspectorDrawer
-        node={selectedNodeData || activeNodeData}
-        run={selectedRun}
-        onClose={() => {
-          setSelectedNodeId(null);
-          setSelectedNodeData(null);
-        }}
-      />
-
-      {/* 5. Slide-Over Runs & Turns History Drawer */}
-      {isHistoryDrawerOpen && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="w-80 sm:w-96 bg-white border-l border-slate-200 h-full shadow-2xl flex flex-col animate-in slide-in-from-right duration-200">
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
-              <div className="flex items-center gap-2">
-                <History className="w-4 h-4 text-blue-600" />
-                <h3 className="font-bold text-slate-800 text-sm">Turns & History</h3>
-                <span className="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[11px] font-bold">
-                  {runs.length}
-                </span>
+        {/* 2. Main Visual Canvas Area */}
+        <div className="flex-1 w-full h-full relative pt-12 pb-32">
+          {selectedRun ? (
+            <WorkflowCanvas
+              run={selectedRun}
+              runs={sessionRunsChronological.length > 0 ? sessionRunsChronological : [selectedRun]}
+              steps={combinedSteps}
+              selectedNodeId={selectedNodeId}
+              onSelectNode={(nodeId, nodeData) => {
+                setSelectedNodeId(nodeId);
+                if (nodeData) setSelectedNodeData(nodeData);
+              }}
+              activeRepo={activeRepo}
+              sessionId={sessionId}
+            />
+          ) : isSubmitting ? (
+            <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center text-slate-500 n8n-canvas-bg">
+              <div className="w-14 h-14 rounded-2xl bg-white border border-slate-200/90 shadow-sm flex items-center justify-center mb-4">
+                <Loader2 className="w-7 h-7 text-blue-600 animate-spin" />
               </div>
+              <h2 className="text-xl font-bold text-slate-800 mb-1.5">
+                Initializing Autonomous Fleet...
+              </h2>
+              <p className="text-xs text-slate-500 max-w-md mb-6 leading-relaxed">
+                Setting up Turn 1 for <span className="font-semibold text-slate-800">{activeProject?.name || "Project"}</span> in{" "}
+                <span className="font-mono text-blue-600">{activeRepo}</span>. Exploring codebase and preparing task execution graph.
+              </p>
+            </div>
+          ) : (
+            <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center text-slate-500 n8n-canvas-bg">
+              <div className="w-14 h-14 rounded-2xl bg-white border border-slate-200/90 shadow-sm flex items-center justify-center mb-4">
+                <Sparkles className="w-7 h-7 text-blue-600" />
+              </div>
+              <h2 className="text-xl font-bold text-slate-800 mb-1.5">
+                {activeProject ? activeProject.name : "Workspace Ready"}
+              </h2>
+              <p className="text-xs text-slate-500 max-w-md mb-2 leading-relaxed">
+                Directory: <span className="font-mono text-blue-600 font-semibold">{activeRepo}</span>
+              </p>
+              <p className="text-xs text-slate-500 max-w-md mb-6 leading-relaxed">
+                Type your instructions in the command bar below to begin. Crewline will explore the codebase, spawn specialized agent tracks, and execute verified changes.
+              </p>
               <button
-                onClick={() => setIsHistoryDrawerOpen(false)}
-                className="p-1 rounded-lg hover:bg-slate-200 text-slate-400 hover:text-slate-700 transition-colors cursor-pointer"
+                onClick={() => setIsNewProjectModalOpen(true)}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold shadow-xs transition-colors cursor-pointer"
               >
-                <X className="w-5 h-5" />
+                <Plus className="w-3.5 h-3.5 text-blue-600" />
+                <span>Switch or Create Project</span>
               </button>
             </div>
+          )}
+        </div>
 
-            <div className="flex-1 overflow-y-auto">
-              <RunList
-                runs={runs}
-                selectedRunId={activeRunId}
-                onSelectRun={(id) => {
-                  setSelectedRunId(id);
-                  setIsHistoryDrawerOpen(false);
-                  setSelectedNodeId(null);
-                }}
-              />
+        {/* 3. Permanent Bottom Command Bar (Claude / Cursor Style Multi-Turn) */}
+        <PersistentCommandBar
+          activeRepo={activeRepo}
+          onChangeRepo={(newRepo) => {
+            setActiveRepo(newRepo);
+            handleNewSession();
+          }}
+          isRunning={isRunning}
+          activeStatus={selectedRun?.status}
+          turnCount={turnCount}
+          onSubmitPrompt={handlePromptSubmit}
+          onStop={handleStopTask}
+        />
+
+        {/* 4. Slide-Over Node Inspector Drawer */}
+        <NodeInspectorDrawer
+          node={selectedNodeData || activeNodeData}
+          run={selectedRun}
+          onClose={() => {
+            setSelectedNodeId(null);
+            setSelectedNodeData(null);
+          }}
+        />
+
+        {/* 5. Slide-Over Runs & Turns History Drawer */}
+        {isHistoryDrawerOpen && (
+          <div className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-xs animate-in fade-in duration-150">
+            <div className="w-80 sm:w-96 bg-white border-l border-slate-200 h-full shadow-2xl flex flex-col animate-in slide-in-from-right duration-200">
+              <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+                <div className="flex items-center gap-2">
+                  <History className="w-4 h-4 text-blue-600" />
+                  <h3 className="font-bold text-slate-800 text-sm">Turns & History</h3>
+                  <span className="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[11px] font-bold">
+                    {runs.length}
+                  </span>
+                </div>
+                <button
+                  onClick={() => setIsHistoryDrawerOpen(false)}
+                  className="p-1 rounded-lg hover:bg-slate-200 text-slate-400 hover:text-slate-700 transition-colors cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto">
+                <RunList
+                  runs={runs}
+                  selectedRunId={activeRunId}
+                  onSelectRun={(id) => {
+                    setSelectedRunId(id);
+                    setIsHistoryDrawerOpen(false);
+                    setSelectedNodeId(null);
+                  }}
+                />
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* 6. Slide-Over Interactive Codebase Explorer Drawer */}
-      <CodebaseExplorerDrawer
-        isOpen={isCodebaseExplorerOpen}
-        onClose={() => setIsCodebaseExplorerOpen(false)}
-        activeRepo={activeRepo}
+        {/* 6. Slide-Over Interactive Codebase Explorer Drawer */}
+        <CodebaseExplorerDrawer
+          isOpen={isCodebaseExplorerOpen}
+          onClose={() => setIsCodebaseExplorerOpen(false)}
+          activeRepo={activeRepo}
+        />
+      </div>
+
+      {/* 7. New Project Modal Dialog */}
+      <NewProjectModal
+        isOpen={isNewProjectModalOpen}
+        onClose={() => setIsNewProjectModalOpen(false)}
+        onCreateProject={handleCreateProject}
+        defaultRepo={activeRepo}
       />
     </div>
   );
