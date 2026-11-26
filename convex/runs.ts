@@ -1,5 +1,9 @@
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
+import { internal } from "./_generated/api";
+
+const HEARTBEAT_BATCH_LIMIT = 100;
+const STALE_SWEEP_BATCH = 100;
 
 // Mutation: Create a new run
 export const createRun = mutation({
@@ -170,5 +174,75 @@ export const revertSessionToTurn = mutation({
       deletedRunsCount: runsToDelete.length,
       remainingRunsCount: sessionRuns.length - runsToDelete.length,
     };
+  },
+});
+
+// Mutation: Backend liveness ping for runs it is executing or has queued.
+// Upserts one runHeartbeats row per run; unknown run ids are skipped.
+export const recordHeartbeats = mutation({
+  args: {
+    runIds: v.array(v.id("runs")),
+    workerId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    let recorded = 0;
+    for (const runId of args.runIds.slice(0, HEARTBEAT_BATCH_LIMIT)) {
+      const run = await ctx.db.get("runs", runId);
+      if (!run) continue;
+      const existing = await ctx.db
+        .query("runHeartbeats")
+        .withIndex("by_runId", (q) => q.eq("runId", runId))
+        .unique();
+      if (existing) {
+        await ctx.db.patch("runHeartbeats", existing._id, {
+          lastHeartbeatAt: now,
+          workerId: args.workerId,
+        });
+      } else {
+        await ctx.db.insert("runHeartbeats", {
+          runId,
+          workerId: args.workerId,
+          lastHeartbeatAt: now,
+        });
+      }
+      recorded++;
+    }
+    return { recorded };
+  },
+});
+
+// Internal mutation (cron): fail RUNNING/PENDING runs whose backend stopped
+// heartbeating, and clear heartbeat rows that are stale or belong to finished
+// or deleted runs. Runs that never sent a heartbeat are left untouched.
+export const failStaleRuns = internalMutation({
+  args: { staleAfterMs: v.number() },
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    const cutoff = now - args.staleAfterMs;
+    const stale = await ctx.db
+      .query("runHeartbeats")
+      .withIndex("by_lastHeartbeatAt", (q) => q.lt("lastHeartbeatAt", cutoff))
+      .take(STALE_SWEEP_BATCH);
+
+    let failed = 0;
+    for (const heartbeat of stale) {
+      const run = await ctx.db.get("runs", heartbeat.runId);
+      if (run && (run.status === "RUNNING" || run.status === "PENDING")) {
+        const minutes = Math.round((now - heartbeat.lastHeartbeatAt) / 60000);
+        await ctx.db.patch("runs", run._id, {
+          status: "FAILED",
+          errorMessage: `Backend stopped responding: no heartbeat for ${minutes} minutes.`,
+          completedAt: new Date(now).toISOString(),
+        });
+        failed++;
+      }
+      await ctx.db.delete("runHeartbeats", heartbeat._id);
+    }
+
+    if (stale.length === STALE_SWEEP_BATCH) {
+      await ctx.scheduler.runAfter(0, internal.runs.failStaleRuns, args);
+    }
+    return { checked: stale.length, failed };
   },
 });

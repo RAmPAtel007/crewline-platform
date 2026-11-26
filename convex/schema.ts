@@ -99,4 +99,15 @@ export default defineSchema({
   })
     .index("by_token", ["token"])
     .index("by_userId", ["userId"]),
+
+  // Liveness pings from the backend for runs it is executing or has queued.
+  // Kept apart from `runs` so frequent heartbeat writes don't re-trigger the
+  // UI's reactive run queries. A run with no row here is never auto-failed.
+  runHeartbeats: defineTable({
+    runId: v.id("runs"),
+    workerId: v.string(),
+    lastHeartbeatAt: v.number(),
+  })
+    .index("by_runId", ["runId"])
+    .index("by_lastHeartbeatAt", ["lastHeartbeatAt"]),
 });
