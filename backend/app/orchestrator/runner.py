@@ -35,7 +35,8 @@ from app.tools.approval_evaluator import (
 )
 from app.db.convex_client import convex_service
 from app.config import settings
-from app.orchestrator.store import PersistentDict, CancellationSet, json_default
+from app.orchestrator.store import PersistentDict, CancellationSet, get_store, json_default
+from app.orchestrator.liveness import tracker
 
 logger = logging.getLogger("crewline.runner")
 console = Console(force_terminal=False)
@@ -84,6 +85,9 @@ SESSIONS_DB: PersistentDict = PersistentDict("session", _encode_json, _decode_se
 CANCELLED_TASKS = CancellationSet()
 _SESSION_LOCK = threading.RLock()
 
+TERMINAL_TASK_STATUSES = ("SUCCESS", "FAILED", "ROLLED_BACK", "CANCELLED")
+
+
 def is_task_cancelled(
     task_id: Optional[str] = None,
     convex_run_id: Optional[str] = None,
@@ -116,6 +120,29 @@ def stop_task_execution(
     if session_id:
         CANCELLED_TASKS.add(session_id)
 
+    # Jobs still waiting in the queue are cancelled outright: they never touched the repo.
+    queued_task_ids: Set[str] = set()
+    try:
+        cancelled_jobs = get_store().cancel_queued_jobs(task_id, convex_run_id, session_id)
+    except Exception as e:
+        logger.warning(f"Could not cancel queued jobs: {e}")
+        cancelled_jobs = []
+    for job in cancelled_jobs:
+        queued_task_ids.add(job["task_id"])
+        queued_task = TASKS_DB.get(job["task_id"])
+        if queued_task and queued_task.status not in TERMINAL_TASK_STATUSES:
+            queued_task.status = "CANCELLED"
+            queued_task.error_message = "Execution stopped by user."
+            queued_task.completed_at = now_iso
+            TASKS_DB.save(job["task_id"])
+        if job.get("convex_run_id"):
+            convex_service.update_run_status(
+                run_id=job["convex_run_id"],
+                status="CANCELLED",
+                error_message="Execution stopped by user.",
+                completed_at=now_iso,
+            )
+
     matched_task = None
     if task_id and task_id in TASKS_DB:
         matched_task = TASKS_DB[task_id]
@@ -147,8 +174,10 @@ def stop_task_execution(
             completed_at=now_iso,
         )
 
-    # Clean uncommitted working tree changes in repo if needed
-    if repo_path and Path(repo_path).exists():
+    # Clean uncommitted working tree changes in repo if needed. Skip it when the
+    # stopped task never started: another task may be running in that repo.
+    stopped_before_start = bool(matched_task and matched_task.task_id in queued_task_ids)
+    if repo_path and Path(repo_path).exists() and not stopped_before_start:
         try:
             target_p = Path(repo_path).resolve()
             status_res = subprocess.run(["git", "status", "--porcelain"], cwd=str(target_p), capture_output=True, text=True)
@@ -168,8 +197,16 @@ def stop_task_execution(
     }
 
 
-def init_task_run(request: TaskRequest, task_id: Optional[str] = None) -> tuple[TaskResponse, CrewlineState, str]:
-    """Initializes task records, Convex run tracking, and validates the git repo."""
+def init_task_run(
+    request: TaskRequest,
+    task_id: Optional[str] = None,
+    queued: bool = False,
+) -> tuple[TaskResponse, CrewlineState, str]:
+    """Initializes task records, Convex run tracking, and validates the git repo.
+
+    With queued=True the task is left PENDING for a worker to pick up instead of
+    being marked RUNNING straight away.
+    """
     task_id = task_id or f"task-{uuid.uuid4().hex[:8]}"
     start_time = datetime.now(timezone.utc).isoformat()
 
@@ -289,8 +326,8 @@ def init_task_run(request: TaskRequest, task_id: Optional[str] = None) -> tuple[
             )
         return response, {}, start_time
 
-    # 3. Update Convex status to RUNNING
-    if convex_run_id:
+    # 3. Update Convex status to RUNNING (queued runs stay PENDING until a worker claims them)
+    if convex_run_id and not queued:
         convex_service.update_run_status(run_id=convex_run_id, status="RUNNING")
 
     # 4. Prepare initial state
@@ -333,7 +370,7 @@ def init_task_run(request: TaskRequest, task_id: Optional[str] = None) -> tuple[
         task_id=task_id,
         convex_run_id=convex_run_id,
         session_id=session_id,
-        status="RUNNING",
+        status="PENDING" if queued else "RUNNING",
         repo_path=request.repo_path_or_url,
         task_description=request.task_description,
         target_type=request.target_type,
@@ -492,6 +529,16 @@ def run_task_pipeline(
     start_time: str,
 ) -> TaskResponse:
     """Executes the LangGraph Coder -> Tester loop and updates task state."""
+    with tracker.track(task_id, initial_state.get("convex_run_id")):
+        return _run_task_pipeline(task_id, request, initial_state, start_time)
+
+
+def _run_task_pipeline(
+    task_id: str,
+    request: TaskRequest,
+    initial_state: CrewlineState,
+    start_time: str,
+) -> TaskResponse:
     try:
         # Build & Invoke LangGraph Engine
         engine = build_crewline_graph()
@@ -506,8 +553,12 @@ def run_task_pipeline(
         # Format Result & Status with strict truth-in-completion verification
         completed_time = datetime.now(timezone.utc).isoformat()
         if final_state.get("status") == "CANCELLED" or is_task_cancelled(task_id, initial_state.get("convex_run_id"), initial_state.get("session_id")):
-            final_status = "CANCELLED"
-            final_state["error_message"] = "Execution stopped by user."
+            if CANCELLED_TASKS.reason(task_id) == "timeout":
+                final_status = "FAILED"
+                final_state["error_message"] = _timeout_message()
+            else:
+                final_status = "CANCELLED"
+                final_state["error_message"] = "Execution stopped by user."
             # Rollback uncommitted files on disk
             try:
                 subprocess.run(["git", "checkout", "."], cwd=str(Path(request.repo_path_or_url).resolve()), capture_output=True)
@@ -683,22 +734,53 @@ def execute_task_sync(request: TaskRequest, task_id: Optional[str] = None) -> Ta
 
 def execute_task_async(
     request: TaskRequest,
-    background_tasks: BackgroundTasks,
+    background_tasks: Optional[BackgroundTasks] = None,
     task_id: Optional[str] = None,
 ) -> TaskResponse:
-    """Asynchronously starts a task run in the background and returns initial TaskResponse immediately."""
-    initial_response, initial_state, start_time = init_task_run(request, task_id)
+    """Queues a task for the worker pool and returns its PENDING TaskResponse immediately.
+
+    `background_tasks` is accepted for API compatibility but no longer used:
+    the durable job queue replaces in-process background tasks.
+    """
+    initial_response, initial_state, start_time = init_task_run(request, task_id, queued=True)
     if initial_response.status == "FAILED":
         return initial_response
 
-    background_tasks.add_task(
-        run_task_pipeline,
-        initial_response.task_id,
-        request,
-        initial_state,
-        start_time,
+    _enqueue_job(
+        "run_task",
+        initial_response,
+        {
+            "request": request.model_dump(),
+            "initial_state": initial_state,
+            "start_time": start_time,
+        },
     )
     return initial_response
+
+
+def _enqueue_job(kind: str, task: TaskResponse, payload: Dict[str, Any]) -> str:
+    """Persist a job and wake the worker pool (starting it if workers are embedded)."""
+    from app.orchestrator.worker import get_worker_pool
+
+    job_id = get_store().enqueue_job(
+        kind=kind,
+        task_id=task.task_id,
+        payload=payload,
+        repo_path=task.repo_path,
+        convex_run_id=task.convex_run_id,
+        session_id=task.session_id,
+        max_retries=settings.JOB_MAX_RETRIES,
+    )
+    if task.convex_run_id:
+        convex_service.record_heartbeats([task.convex_run_id], tracker.worker_id)
+
+    pool = get_worker_pool()
+    if settings.EMBEDDED_WORKERS:
+        pool.start()
+    elif not pool.running:
+        logger.info(f"Queued {task.task_id}; waiting for a worker process (python -m app.worker).")
+    pool.notify()
+    return job_id
 
 
 def _run_resume_approval_pipeline(
@@ -710,9 +792,10 @@ def _run_resume_approval_pipeline(
     chosen_branch: Optional[str] = None,
 ) -> TaskResponse:
     """Helper to apply approved diff, run sandbox tests, and commit."""
-    task_resp = _apply_approved_changes(
-        task_id, repo_path, diff_patch, convex_run_id, task_desc, chosen_branch
-    )
+    with tracker.track(task_id, convex_run_id):
+        task_resp = _apply_approved_changes(
+            task_id, repo_path, diff_patch, convex_run_id, task_desc, chosen_branch
+        )
     TASKS_DB.save(task_id)
     return task_resp
 
@@ -849,7 +932,10 @@ def _apply_approved_changes(
         test_passed = True
         test_out = "Automated tests skipped: Task archetype does not require test verification."
 
-    if test_passed:
+    if CANCELLED_TASKS.reason(task_id) == "timeout":
+        final_status = "FAILED"
+        err_msg = _timeout_message()
+    elif test_passed:
         final_status = "SUCCESS"
         err_msg = None
         # Commit changes to git and auto-push if commanded
@@ -932,21 +1018,23 @@ def resume_task_after_approval(
 
         return task_resp
 
-    # If approved and background execution is available:
+    # If approved and background execution is requested: queue it for a worker.
     if background_tasks is not None:
-        task_resp.status = "RUNNING"
+        task_resp.status = "PENDING"
         TASKS_DB.save(task_id)
         if convex_run_id:
-            convex_service.update_run_status(run_id=convex_run_id, status="RUNNING")
+            convex_service.update_run_status(run_id=convex_run_id, status="PENDING")
             convex_service.resolve_approval(run_id=convex_run_id, status="APPROVED")
-        background_tasks.add_task(
-            _run_resume_approval_pipeline,
-            task_id,
-            repo_path,
-            diff_patch,
-            convex_run_id,
-            task_resp.task_description,
-            chosen_branch,
+        _enqueue_job(
+            "resume_approval",
+            task_resp,
+            {
+                "repo_path": repo_path,
+                "diff_patch": diff_patch,
+                "convex_run_id": convex_run_id,
+                "task_desc": task_resp.task_description,
+                "chosen_branch": chosen_branch,
+            },
         )
         return task_resp
 
@@ -1047,3 +1135,129 @@ def revert_workspace_to_turn(
         "git_message": git_msg,
         "convex_result": convex_res,
     }
+
+
+# ---------------------------------------------------------------------------
+# Worker job handlers and watchdog hooks
+# ---------------------------------------------------------------------------
+from app.orchestrator.worker import register_handler  # noqa: E402  (worker imports runner lazily)
+
+
+def _timeout_message() -> str:
+    minutes = max(1, round(settings.TASK_TIMEOUT_SECONDS / 60))
+    return f"Timed out: the task ran longer than {minutes} minutes and was stopped."
+
+
+def _clean_working_tree(repo_path: Optional[str]) -> None:
+    """Discard uncommitted changes, as a user stop does."""
+    if not repo_path or not Path(repo_path).exists():
+        return
+    try:
+        target = str(Path(repo_path).resolve())
+        status = subprocess.run(["git", "status", "--porcelain"], cwd=target, capture_output=True, text=True)
+        if status.stdout.strip():
+            subprocess.run(["git", "checkout", "."], cwd=target, capture_output=True)
+            subprocess.run(["git", "clean", "-fd"], cwd=target, capture_output=True)
+    except Exception as e:
+        logger.warning(f"Could not clean working tree at {repo_path}: {e}")
+
+
+def fail_task(task_id: str, message: str, clean_repo: bool = False) -> None:
+    """Mark a task FAILED locally and in Convex (used by workers and the watchdog)."""
+    now_iso = datetime.now(timezone.utc).isoformat()
+    task = TASKS_DB.get(task_id)
+    if task is not None and task.status not in TERMINAL_TASK_STATUSES:
+        task.status = "FAILED"
+        task.error_message = message
+        task.completed_at = now_iso
+        TASKS_DB.save(task_id)
+    convex_run_id = task.convex_run_id if task else None
+    if convex_run_id:
+        convex_service.update_run_status(
+            run_id=convex_run_id,
+            status="FAILED",
+            error_message=message,
+            completed_at=now_iso,
+        )
+    if clean_repo and task is not None:
+        _clean_working_tree(task.repo_path)
+
+
+def mark_task_requeued(task_id: str, attempt: int) -> None:
+    """A dead worker's job went back to the queue: show the task as PENDING again."""
+    task = TASKS_DB.get(task_id)
+    if task is None:
+        return
+    task.status = "PENDING"
+    task.error_message = None
+    TASKS_DB.save(task_id)
+    if task.convex_run_id:
+        convex_service.update_run_status(run_id=task.convex_run_id, status="PENDING")
+        convex_service.add_step(
+            run_id=task.convex_run_id,
+            step_number=len(task.steps) + 1,
+            node_name="worker_recovery",
+            status="completed",
+            details={
+                "action": "requeue",
+                "message": f"The worker running attempt {attempt} stopped responding. "
+                           "The task was re-queued and will restart from a clean checkout.",
+            },
+            timestamp=datetime.now(timezone.utc).isoformat(),
+        )
+
+
+def handle_task_timeout(task_id: str) -> None:
+    """Fail a hung task now and ask it to stop at its next cancellation check."""
+    CANCELLED_TASKS.add(task_id, reason="timeout")
+    fail_task(task_id, _timeout_message(), clean_repo=False)
+
+
+def _mark_job_started(task_id: str) -> Optional[TaskResponse]:
+    task = TASKS_DB.get(task_id)
+    if task is None:
+        return None
+    task.status = "RUNNING"
+    TASKS_DB.save(task_id)
+    if task.convex_run_id:
+        convex_service.update_run_status(run_id=task.convex_run_id, status="RUNNING")
+    return task
+
+
+def _prepare_retry(job: Dict[str, Any], initial_commit: Optional[str], repo_path: str) -> None:
+    """A retried job starts from the task's baseline commit, not a half-edited tree."""
+    if job.get("attempts", 1) > 1 and initial_commit:
+        ok, msg = rollback_repo(repo_path, initial_commit)
+        logger.info(f"Retry of {job['task_id']}: reset {repo_path} to {initial_commit[:8]} ({msg if not ok else 'ok'}).")
+
+
+@register_handler("run_task")
+def _job_run_task(job: Dict[str, Any], payload: Dict[str, Any]) -> None:
+    task_id = job["task_id"]
+    request = TaskRequest(**payload["request"])
+    initial_state: CrewlineState = payload["initial_state"]
+    if is_task_cancelled(task_id, initial_state.get("convex_run_id")):
+        logger.info(f"Skipping {task_id}: it was stopped before a worker picked it up.")
+        return
+    _prepare_retry(job, initial_state.get("initial_commit"), request.repo_path_or_url)
+    _mark_job_started(task_id)
+    run_task_pipeline(task_id, request, initial_state, payload["start_time"])
+
+
+@register_handler("resume_approval")
+def _job_resume_approval(job: Dict[str, Any], payload: Dict[str, Any]) -> None:
+    task_id = job["task_id"]
+    if is_task_cancelled(task_id, payload.get("convex_run_id")):
+        logger.info(f"Skipping approval resume for {task_id}: it was stopped.")
+        return
+    state = STATES_DB.get(task_id, {})
+    _prepare_retry(job, state.get("initial_commit"), payload["repo_path"])
+    _mark_job_started(task_id)
+    _run_resume_approval_pipeline(
+        task_id,
+        payload["repo_path"],
+        payload["diff_patch"],
+        payload.get("convex_run_id"),
+        payload["task_desc"],
+        payload.get("chosen_branch"),
+    )

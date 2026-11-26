@@ -83,12 +83,24 @@ def test_create_task_async_execution():
         assert res.status_code == 200
         task_data = res.json()
 
-        assert task_data["status"] == "RUNNING"
+        # Queued for the worker pool, not run inside the request
+        assert task_data["status"] == "PENDING"
         assert "task_id" in task_data
         task_id = task_data["task_id"]
 
-        # 2. GET /api/tasks/{task_id} (Background task finished upon client response completion)
-        res_get = client.get(f"/api/tasks/{task_id}")
+        # 2. GET /api/tasks/{task_id} until a worker finishes it
+        import time
+        from app.orchestrator.store import get_store
+        deadline = time.time() + 90
+        while time.time() < deadline:
+            res_get = client.get(f"/api/tasks/{task_id}")
+            if res_get.json()["status"] in ("SUCCESS", "FAILED", "ROLLED_BACK", "CANCELLED"):
+                break
+            time.sleep(0.5)
+        # The status is saved just before the worker's final git commit; wait for
+        # the worker to release the job before the temp repo is deleted.
+        while time.time() < deadline and get_store().active_job_for_task(task_id):
+            time.sleep(0.2)
         assert res_get.status_code == 200
         assert res_get.json()["task_id"] == task_id
         assert res_get.json()["status"] == "SUCCESS"

@@ -1,4 +1,5 @@
 import logging
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -8,6 +9,8 @@ from app.api.routes_benchmarks import router as benchmarks_router
 from app.api.routes_git import router as git_router
 from app.api.routes_codebase import router as codebase_router
 from app.db.convex_client import convex_service
+from app.orchestrator.store import get_store
+from app.orchestrator.worker import get_worker_pool
 
 # Configure root logger
 logging.basicConfig(
@@ -15,12 +18,26 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
 
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    # Open the durable store and start workers + watchdog. On a restart the
+    # watchdog's first sweeps recover jobs and tasks the previous process left.
+    get_store()
+    pool = get_worker_pool()
+    if settings.EMBEDDED_WORKERS:
+        pool.start()
+    yield
+    pool.stop()
+
+
 app = FastAPI(
     title=settings.APP_NAME,
     description="Autonomous Multi-Agent Software Engineering & Hardware-in-the-Loop Platform",
     version="0.1.0",
     docs_url="/docs",
     redoc_url="/redoc",
+    lifespan=lifespan,
 )
 
 # CORS configuration for Next.js web dashboard
@@ -49,6 +66,9 @@ def health_check():
         "default_model": settings.DEFAULT_MODEL,
         "convex_configured": convex_service.is_configured(),
         "mock_llm": settings.MOCK_LLM or not bool(settings.GEMINI_API_KEY),
+        "workers": get_worker_pool().status(),
+        "queue": get_store().job_stats(),
+        "state_db": get_store().path,
     }
 
 

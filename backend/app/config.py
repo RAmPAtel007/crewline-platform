@@ -51,6 +51,11 @@ class Settings(BaseSettings):
     # because synced folders (OneDrive etc.) can corrupt a live database.
     STATE_DB_PATH: Optional[str] = None
 
+    # Worker pool: background tasks are queued and executed by these workers.
+    EMBEDDED_WORKERS: bool = True        # run workers inside the API process
+    WORKER_CONCURRENCY: int = 2          # max tasks running at once (one per repo)
+    JOB_MAX_RETRIES: int = 1             # re-runs after a worker dies mid-task
+
     # Liveness: heartbeats and the watchdog that handles dead or hung tasks.
     HEARTBEAT_INTERVAL_SECONDS: int = 10
     HEARTBEAT_STALE_SECONDS: int = 90    # no heartbeat this long = worker is dead
