@@ -169,6 +169,8 @@ def init_task_run(request: TaskRequest, task_id: Optional[str] = None) -> tuple[
         }
         conv_history = []
     request.session_id = session_id
+    # A stop pressed earlier in this session must not cancel this new turn.
+    CANCELLED_TASKS.discard(session_id)
 
     # Clean and normalize repo path or URL
     cleaned_repo = str(request.repo_path_or_url or "").strip().strip('"').strip("'")
