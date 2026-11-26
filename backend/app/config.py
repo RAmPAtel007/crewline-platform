@@ -51,6 +51,13 @@ class Settings(BaseSettings):
     # because synced folders (OneDrive etc.) can corrupt a live database.
     STATE_DB_PATH: Optional[str] = None
 
+    # Liveness: heartbeats and the watchdog that handles dead or hung tasks.
+    HEARTBEAT_INTERVAL_SECONDS: int = 10
+    HEARTBEAT_STALE_SECONDS: int = 90    # no heartbeat this long = worker is dead
+    TASK_TIMEOUT_SECONDS: int = 1800     # running longer than this = hung
+    WATCHDOG_INTERVAL_SECONDS: int = 15
+    CONVEX_HEARTBEAT_INTERVAL_SECONDS: int = 30
+
     model_config = SettingsConfigDict(
         env_file=["backend/.env", ".env"],
         env_file_encoding="utf-8",

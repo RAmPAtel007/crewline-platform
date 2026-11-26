@@ -16,8 +16,33 @@ class ConvexService:
         self.url = convex_url or settings.CONVEX_URL or os.getenv("CONVEX_URL", "")
         self.client = ConvexClient(self.url) if self.url else None
 
+        # Flipped off if the deployment doesn't have runs:recordHeartbeats yet.
+        self._heartbeats_supported = True
+
     def is_configured(self) -> bool:
         return bool(self.client and self.url)
+
+    def record_heartbeats(self, run_ids: List[str], worker_id: str) -> bool:
+        """Tell Convex these runs are still alive (used by the stale-run cron)."""
+        if not self.is_configured() or not run_ids or not self._heartbeats_supported:
+            return False
+        try:
+            self.client.mutation(
+                "runs:recordHeartbeats",
+                {"runIds": list(run_ids)[:100], "workerId": worker_id},
+            )
+            return True
+        except Exception as e:
+            if "Could not find public function" in str(e):
+                self._heartbeats_supported = False
+                logger.warning(
+                    "This Convex deployment has no runs:recordHeartbeats function yet; "
+                    "deploy the convex/ folder to enable stale-run detection in Convex. "
+                    "Local heartbeats and the backend watchdog still work."
+                )
+            else:
+                logger.warning(f"Convex record_heartbeats failed: {e}")
+            return False
 
     def create_run(
         self,
