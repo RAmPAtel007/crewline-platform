@@ -1,7 +1,9 @@
 import re
 import sys
+import json
 import uuid
 import logging
+import threading
 import subprocess
 from pathlib import Path
 from datetime import datetime, timezone
@@ -33,6 +35,7 @@ from app.tools.approval_evaluator import (
 )
 from app.db.convex_client import convex_service
 from app.config import settings
+from app.orchestrator.store import PersistentDict, CancellationSet, json_default
 
 logger = logging.getLogger("crewline.runner")
 console = Console(force_terminal=False)
@@ -52,12 +55,34 @@ def safe_rule(*args, **kwargs):
     except Exception:
         pass
 
-# In-memory registry of active/recent runs
-TASKS_DB: Dict[str, TaskResponse] = {}
-STATES_DB: Dict[str, CrewlineState] = {}
-SESSIONS_DB: Dict[str, Dict[str, Any]] = {}
-CANCELLED_TASKS: Set[str] = set()
+def _encode_task(task: TaskResponse):
+    return task.model_dump_json(), task.status
 
+
+def _decode_task(raw: str) -> TaskResponse:
+    return TaskResponse.model_validate_json(raw)
+
+
+def _encode_json(value: Any):
+    return json.dumps(value, default=json_default), None
+
+
+def _decode_session(raw: str) -> Dict[str, Any]:
+    data = json.loads(raw)
+    commits = data.get("turn_commits")
+    if isinstance(commits, dict):  # JSON turns int turn numbers into strings
+        data["turn_commits"] = {int(k) if str(k).isdigit() else k: v for k, v in commits.items()}
+    return data
+
+
+# Durable registries (SQLite-backed, so they survive backend restarts and are
+# shared with standalone worker processes). They behave like dicts; after
+# mutating a stored object in place, call .save(key) to persist the change.
+TASKS_DB: PersistentDict = PersistentDict("task", _encode_task, _decode_task)
+STATES_DB: PersistentDict = PersistentDict("state", _encode_json, json.loads)
+SESSIONS_DB: PersistentDict = PersistentDict("session", _encode_json, _decode_session)
+CANCELLED_TASKS = CancellationSet()
+_SESSION_LOCK = threading.RLock()
 
 def is_task_cancelled(
     task_id: Optional[str] = None,
@@ -109,6 +134,7 @@ def stop_task_execution(
         matched_task.status = "CANCELLED"
         matched_task.error_message = "Execution stopped by user."
         matched_task.completed_at = now_iso
+        TASKS_DB.save(matched_task.task_id)
         repo_path = repo_path or matched_task.repo_path
 
     # Update Convex status
@@ -149,25 +175,27 @@ def init_task_run(request: TaskRequest, task_id: Optional[str] = None) -> tuple[
 
     # Resolve or initialize continuous workspace session
     session_id = request.session_id
-    if session_id and session_id in SESSIONS_DB:
-        sess = SESSIONS_DB[session_id]
-        if not request.repo_path_or_url or request.repo_path_or_url.strip() == "":
-            request.repo_path_or_url = sess["repo_path"]
-        session_turn = sess.get("turn", 0) + 1
-        sess["turn"] = session_turn
-        conv_history = list(sess.get("conversation_history", []))
-    else:
-        session_id = session_id or f"sess-{uuid.uuid4().hex[:8]}"
-        session_turn = 1
-        SESSIONS_DB[session_id] = {
-            "session_id": session_id,
-            "repo_path": request.repo_path_or_url,
-            "turn": 1,
-            "conversation_history": [],
-            "applied_patches": [],
-            "turn_commits": {},
-        }
-        conv_history = []
+    with _SESSION_LOCK:
+        if session_id and session_id in SESSIONS_DB:
+            sess = SESSIONS_DB[session_id]
+            if not request.repo_path_or_url or request.repo_path_or_url.strip() == "":
+                request.repo_path_or_url = sess["repo_path"]
+            session_turn = sess.get("turn", 0) + 1
+            sess["turn"] = session_turn
+            conv_history = list(sess.get("conversation_history", []))
+            SESSIONS_DB.save(session_id)
+        else:
+            session_id = session_id or f"sess-{uuid.uuid4().hex[:8]}"
+            session_turn = 1
+            SESSIONS_DB[session_id] = {
+                "session_id": session_id,
+                "repo_path": request.repo_path_or_url,
+                "turn": 1,
+                "conversation_history": [],
+                "applied_patches": [],
+                "turn_commits": {},
+            }
+            conv_history = []
     request.session_id = session_id
     # A stop pressed earlier in this session must not cancel this new turn.
     CANCELLED_TASKS.discard(session_id)
@@ -547,15 +575,17 @@ def run_task_pipeline(
 
         # Record turn in persistent session database
         sess_id = initial_state.get("session_id")
-        if sess_id and sess_id in SESSIONS_DB:
-            SESSIONS_DB[sess_id]["conversation_history"].append({
-                "turn": initial_state.get("session_turn", 1),
-                "prompt": request.task_description,
-                "status": final_status,
-                "diff_summary": (applied_patch[:300] if applied_patch else "No patch"),
-            })
-            if applied_patch:
-                SESSIONS_DB[sess_id]["applied_patches"].append(applied_patch)
+        with _SESSION_LOCK:
+            if sess_id and sess_id in SESSIONS_DB:
+                SESSIONS_DB[sess_id]["conversation_history"].append({
+                    "turn": initial_state.get("session_turn", 1),
+                    "prompt": request.task_description,
+                    "status": final_status,
+                    "diff_summary": (applied_patch[:300] if applied_patch else "No patch"),
+                })
+                if applied_patch:
+                    SESSIONS_DB[sess_id]["applied_patches"].append(applied_patch)
+                SESSIONS_DB.save(sess_id)
 
         # Sync Final Outcome to Convex
         convex_run_id = initial_state.get("convex_run_id")
@@ -599,10 +629,12 @@ def run_task_pipeline(
                 )
 
             current_turn = initial_state.get("session_turn", 1)
-            if sess_id and sess_id in SESSIONS_DB and turn_commit_sha:
-                if "turn_commits" not in SESSIONS_DB[sess_id]:
-                    SESSIONS_DB[sess_id]["turn_commits"] = {}
-                SESSIONS_DB[sess_id]["turn_commits"][current_turn] = turn_commit_sha
+            with _SESSION_LOCK:
+                if sess_id and sess_id in SESSIONS_DB and turn_commit_sha:
+                    if "turn_commits" not in SESSIONS_DB[sess_id]:
+                        SESSIONS_DB[sess_id]["turn_commits"] = {}
+                    SESSIONS_DB[sess_id]["turn_commits"][current_turn] = turn_commit_sha
+                    SESSIONS_DB.save(sess_id)
 
         # Terminal Output
         console.print()
@@ -678,6 +710,21 @@ def _run_resume_approval_pipeline(
     chosen_branch: Optional[str] = None,
 ) -> TaskResponse:
     """Helper to apply approved diff, run sandbox tests, and commit."""
+    task_resp = _apply_approved_changes(
+        task_id, repo_path, diff_patch, convex_run_id, task_desc, chosen_branch
+    )
+    TASKS_DB.save(task_id)
+    return task_resp
+
+
+def _apply_approved_changes(
+    task_id: str,
+    repo_path: str,
+    diff_patch: str,
+    convex_run_id: Optional[str],
+    task_desc: str,
+    chosen_branch: Optional[str] = None,
+) -> TaskResponse:
     task_resp = TASKS_DB[task_id]
     state = STATES_DB.get(task_id, {})
     completed_time = datetime.now(timezone.utc).isoformat()
@@ -872,6 +919,7 @@ def resume_task_after_approval(
         task_resp.status = final_status
         task_resp.error_message = err_msg
         task_resp.completed_at = completed_time
+        TASKS_DB.save(task_id)
 
         if convex_run_id:
             convex_service.update_run_status(
@@ -887,6 +935,7 @@ def resume_task_after_approval(
     # If approved and background execution is available:
     if background_tasks is not None:
         task_resp.status = "RUNNING"
+        TASKS_DB.save(task_id)
         if convex_run_id:
             convex_service.update_run_status(run_id=convex_run_id, status="RUNNING")
             convex_service.resolve_approval(run_id=convex_run_id, status="APPROVED")
@@ -973,17 +1022,19 @@ def revert_workspace_to_turn(
         git_msg = f"Failed to reset local files: {str(e)}"
         logger.error(git_msg)
 
-    # 3. Prune in-memory session database in Python
-    if session_id in SESSIONS_DB:
-        sess = SESSIONS_DB[session_id]
-        sess["turn"] = target_turn
-        sess["conversation_history"] = [
-            h for h in sess.get("conversation_history", []) if h.get("turn", 0) <= target_turn
-        ]
-        if "turn_commits" in sess:
-            sess["turn_commits"] = {
-                t: c for t, c in sess["turn_commits"].items() if t <= target_turn
-            }
+    # 3. Prune the persisted session memory
+    with _SESSION_LOCK:
+        if session_id in SESSIONS_DB:
+            sess = SESSIONS_DB[session_id]
+            sess["turn"] = target_turn
+            sess["conversation_history"] = [
+                h for h in sess.get("conversation_history", []) if h.get("turn", 0) <= target_turn
+            ]
+            if "turn_commits" in sess:
+                sess["turn_commits"] = {
+                    t: c for t, c in sess["turn_commits"].items() if t <= target_turn
+                }
+            SESSIONS_DB.save(session_id)
 
     # 4. Prune Convex runs and steps
     convex_res = convex_service.revert_session_to_turn(session_id, target_turn)
