@@ -45,6 +45,12 @@ class Settings(BaseSettings):
     DOCKER_CPU_LIMIT: str = "1.0"
     DOCKER_TIMEOUT_SECONDS: int = 45
 
+    # Durable task store (SQLite). Holds tasks, agent state, sessions, stop
+    # requests and the job queue so they survive backend restarts.
+    # Default: %LOCALAPPDATA%\Crewline\<id>\crewline.db, outside the repo,
+    # because synced folders (OneDrive etc.) can corrupt a live database.
+    STATE_DB_PATH: Optional[str] = None
+
     model_config = SettingsConfigDict(
         env_file=["backend/.env", ".env"],
         env_file_encoding="utf-8",
