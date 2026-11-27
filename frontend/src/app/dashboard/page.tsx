@@ -23,7 +23,8 @@ export default function DashboardPage() {
   const [activeRepo, setActiveRepo] = useState<string>("toy_repos/math_calculator");
   const [sessionId, setSessionId] = useState<string>("sess-default");
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
-  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
+  // Closed by default so phones don't open on a full-screen sidebar; opened on desktop below.
+  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
   const [isNewProjectModalOpen, setIsNewProjectModalOpen] = useState<boolean>(false);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
@@ -67,6 +68,11 @@ export default function DashboardPage() {
       } catch {}
     }
   }, [rawProjects, cacheKey]);
+
+  // Show the projects sidebar by default only on screens wide enough to keep it beside the canvas.
+  useEffect(() => {
+    if (window.matchMedia("(min-width: 768px)").matches) setIsSidebarOpen(true);
+  }, []);
 
   // Initial load: Check if user has an active project or prompt for project name
   useEffect(() => {
@@ -243,6 +249,8 @@ export default function DashboardPage() {
     setActiveRepo(project.repoPath);
     setSelectedRunId(null);
     setSelectedNodeId(null);
+    // On phones the sidebar covers the canvas; close it once a project is picked.
+    if (!window.matchMedia("(min-width: 768px)").matches) setIsSidebarOpen(false);
 
     try {
       if (project._id) localStorage.setItem("crewline_active_project_id", project._id);
@@ -496,7 +504,7 @@ export default function DashboardPage() {
   const turnCount = sessionRuns.length > 0 ? sessionRuns.length : (isSubmitting ? 1 : 0);
 
   return (
-    <div className="h-screen w-screen flex bg-slate-50 overflow-hidden font-sans relative">
+    <div className="relative flex h-[100dvh] w-full overflow-hidden bg-slate-50 font-sans">
       {/* 0. ChatGPT-Style Project Sidebar */}
       <ProjectSidebar
         isOpen={isSidebarOpen}
@@ -511,8 +519,8 @@ export default function DashboardPage() {
 
       {/* Main Canvas & Work Area */}
       <div
-        className={`flex-1 flex flex-col h-full min-w-0 transition-all duration-300 ease-in-out relative ${
-          isSidebarOpen ? "md:ml-72 sm:md:ml-80" : "ml-0"
+        className={`relative flex h-full min-w-0 flex-1 flex-col transition-[margin] duration-300 ease-out-expo ${
+          isSidebarOpen ? "md:ml-72" : "ml-0"
         }`}
       >
         {/* 1. Top Workspace Header (Persistent Project & Session Context) */}

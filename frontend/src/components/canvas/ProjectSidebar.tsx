@@ -17,6 +17,7 @@ import {
   PanelLeft,
   Check,
 } from "lucide-react";
+import { LogoMark } from "@/components/ui/Logo";
 
 export interface ProjectItem {
   _id?: string;
@@ -83,38 +84,35 @@ export function ProjectSidebar({
       {isOpen && (
         <div
           onClick={onToggle}
-          className="fixed inset-0 z-35 bg-black/30 backdrop-blur-xs md:hidden"
+          aria-hidden="true"
+          className="fixed inset-0 z-35 bg-slate-950/50 backdrop-blur-xs animate-in fade-in duration-200 md:hidden"
         />
       )}
 
       {/* Main Sidebar Panel */}
       <aside
-        className={`fixed top-0 bottom-0 left-0 z-40 bg-slate-900 text-slate-200 border-r border-slate-800 flex flex-col transition-all duration-300 ease-in-out ${
-          isOpen ? "w-72 sm:w-80 translate-x-0" : "-translate-x-full md:translate-x-0 md:w-0 md:border-r-0 overflow-hidden"
+        aria-label="Projects"
+        className={`fixed bottom-0 left-0 top-0 z-40 flex w-72 flex-col border-r border-white/[0.06] bg-gradient-to-b from-slate-900 to-slate-950 text-slate-200 shadow-2xl shadow-black/30 transition-transform duration-300 ease-out-expo md:shadow-none ${
+          isOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
         {/* 1. Header & Brand */}
-        <div className="p-4 border-b border-slate-800/80 flex items-center justify-between">
+        <div className="flex h-14 items-center justify-between border-b border-white/[0.06] px-4">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-blue-500 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-blue-500/20">
-              <Sparkles className="w-4 h-4" />
-            </div>
-            <div>
-              <span className="font-bold text-white text-sm tracking-tight block">
-                Crewline
-              </span>
-              <span className="text-[10px] text-slate-400 font-mono">
-                Project Workspaces
-              </span>
+            <LogoMark size="sm" />
+            <div className="leading-tight">
+              <span className="block font-display text-sm font-bold tracking-tight text-white">Crewline</span>
+              <span className="font-mono text-[10px] text-slate-500">Project workspaces</span>
             </div>
           </div>
 
           <button
             onClick={onToggle}
-            title="Collapse Sidebar"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+            title="Close sidebar"
+            aria-label="Close sidebar"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-white/5 hover:text-white"
           >
-            <PanelLeftClose className="w-4 h-4" />
+            <PanelLeftClose className="h-4 w-4" />
           </button>
         </div>
 
@@ -122,15 +120,10 @@ export function ProjectSidebar({
         <div className="p-3">
           <button
             onClick={onOpenNewProject}
-            className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shadow-md shadow-blue-600/20 transition-all cursor-pointer group"
+            className="btn-shine group flex w-full items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-500 px-3.5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-indigo-500/20 transition-transform duration-200 hover:-translate-y-px"
           >
-            <div className="flex items-center gap-2">
-              <Plus className="w-4 h-4 transition-transform group-hover:rotate-90 duration-200" />
-              <span>New Project</span>
-            </div>
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-700/60 font-mono text-blue-200">
-              +
-            </span>
+            <Plus className="h-4 w-4 transition-transform duration-300 group-hover:rotate-90" />
+            New project
           </button>
         </div>
 
@@ -144,7 +137,7 @@ export function ProjectSidebar({
                 placeholder="Search projects..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-slate-800/70 border border-slate-700/60 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-hidden focus:border-blue-500 transition-colors"
+                className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-white/[0.04] border border-white/10 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-hidden focus:border-indigo-400 transition-colors"
               />
             </div>
           </div>
@@ -165,7 +158,7 @@ export function ProjectSidebar({
               </p>
             </div>
           ) : (
-            filteredProjects.map((proj) => {
+            filteredProjects.map((proj, index) => {
               const isActive =
                 (proj._id && proj._id === activeProjectId) ||
                 proj.sessionId === activeSessionId;
@@ -173,19 +166,24 @@ export function ProjectSidebar({
               return (
                 <div
                   key={proj.sessionId || proj._id}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => onSelectProject(proj)}
-                  className={`group relative flex items-center justify-between p-2.5 rounded-xl text-left transition-all cursor-pointer ${
+                  onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onSelectProject(proj))}
+                  style={{ animationDelay: `${Math.min(index, 8) * 35}ms` }}
+                  className={`group relative flex cursor-pointer items-center justify-between rounded-xl border p-2.5 text-left transition-all duration-200 animate-in fade-in slide-in-from-left-2 fill-mode-both ${
                     isActive
-                      ? "bg-slate-800 text-white font-medium border border-blue-500/40 shadow-xs"
-                      : "text-slate-300 hover:bg-slate-800/60 hover:text-white border border-transparent"
+                      ? "border-indigo-400/30 bg-indigo-500/10 font-medium text-white"
+                      : "border-transparent text-slate-300 hover:bg-white/[0.04] hover:text-white"
                   }`}
                 >
+                  {isActive && <span className="absolute -left-2 top-1/2 h-6 w-1 -translate-y-1/2 rounded-r-full bg-indigo-400" />}
                   <div className="flex items-start gap-2.5 min-w-0 flex-1">
                     <div
                       className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
                         isActive
-                          ? "bg-blue-600/30 text-blue-400 border border-blue-500/30"
-                          : "bg-slate-800 text-slate-400 group-hover:text-slate-200"
+                          ? "bg-indigo-500/20 text-indigo-300 border border-indigo-400/30"
+                          : "bg-white/[0.04] text-slate-400 group-hover:text-slate-200"
                       }`}
                     >
                       <FolderCode className="w-3.5 h-3.5" />
@@ -197,7 +195,7 @@ export function ProjectSidebar({
                           {proj.name}
                         </span>
                         {isActive && (
-                          <span className="w-1.5 h-1.5 rounded-full bg-blue-400 shrink-0" />
+                          <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 shrink-0" />
                         )}
                       </div>
 
@@ -208,7 +206,7 @@ export function ProjectSidebar({
                         {proj.turnCount !== undefined && proj.turnCount > 0 && (
                           <>
                             <span>•</span>
-                            <span className="text-blue-400">
+                            <span className="text-indigo-300">
                               {proj.turnCount} turn{proj.turnCount === 1 ? "" : "s"}
                             </span>
                           </>
@@ -222,7 +220,8 @@ export function ProjectSidebar({
                     onClick={(e) => handleDelete(e, proj)}
                     disabled={deletingId === proj.sessionId}
                     title="Delete Project"
-                    className="opacity-0 group-hover:opacity-100 p-1 rounded-md hover:bg-rose-500/20 text-slate-500 hover:text-rose-400 transition-all shrink-0 cursor-pointer ml-1"
+                    aria-label={`Delete project ${proj.name}`}
+                    className="ml-1 shrink-0 cursor-pointer rounded-md p-1.5 text-slate-500 opacity-100 transition-all hover:bg-rose-500/20 hover:text-rose-400 focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -233,7 +232,7 @@ export function ProjectSidebar({
         </div>
 
         {/* 5. Footer */}
-        <div className="p-3 border-t border-slate-800/80 bg-slate-950/40 text-[11px] text-slate-400 flex items-center justify-between">
+        <div className="p-3 border-t border-white/[0.06] bg-black/20 text-[11px] text-slate-400 flex items-center justify-between">
           <div className="flex items-center gap-1.5 truncate">
             <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
             <span className="truncate">Autonomous Agent Storage</span>
