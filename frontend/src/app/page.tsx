@@ -3,492 +3,352 @@
 import React from "react";
 import Link from "next/link";
 import {
-  Sparkles,
   ArrowRight,
-  ShieldCheck,
-  Cpu,
-  Layers,
-  Terminal,
-  FolderTree,
-  GitMerge,
   Bot,
   CheckCircle2,
+  Eye,
+  FolderTree,
+  GitBranch,
+  History,
+  KeyRound,
+  Layers,
   Lock,
-  ChevronRight,
-  Code2,
+  MessageSquareText,
+  RotateCcw,
+  ShieldCheck,
+  Terminal,
+  Workflow,
   Zap,
-  PlayCircle,
-  ExternalLink,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
+import { SiteNav } from "@/components/landing/SiteNav";
+import { PipelineDemo } from "@/components/landing/PipelineDemo";
+import { LiveLog } from "@/components/landing/LiveLog";
+import { Reveal } from "@/components/ui/Reveal";
+import { SpotlightCard } from "@/components/ui/SpotlightCard";
+import { Logo } from "@/components/ui/Logo";
+
+const FEATURES = [
+  {
+    icon: Layers,
+    title: "Multi-turn memory",
+    body: "Refine work turn by turn. Crewline remembers earlier prompts, patches, test results and rollbacks for the whole session.",
+    tone: "from-sky-500/20 to-sky-500/0 text-sky-300",
+  },
+  {
+    icon: FolderTree,
+    title: "Codebase indexing",
+    body: "AST-based indexing maps functions, classes and imports, so agents work from your real code instead of guessing names.",
+    tone: "from-cyan-500/20 to-cyan-500/0 text-cyan-300",
+  },
+  {
+    icon: Bot,
+    title: "Specialist agent fleet",
+    body: "A supervisor splits the goal into parallel streams for scaffold, backend, frontend, docs and component specialists.",
+    tone: "from-violet-500/20 to-violet-500/0 text-violet-300",
+  },
+  {
+    icon: ShieldCheck,
+    title: "Human-in-the-loop gate",
+    body: "Deletions, workspace wipes and pushes pause for your approval, with the diff and the reason in front of you.",
+    tone: "from-amber-500/20 to-amber-500/0 text-amber-300",
+  },
+  {
+    icon: Terminal,
+    title: "Self-healing test loop",
+    body: "Every patch runs against your tests in a sandbox. Failures go back to the coder with the exact stack trace.",
+    tone: "from-emerald-500/20 to-emerald-500/0 text-emerald-300",
+  },
+  {
+    icon: Workflow,
+    title: "Durable task queue",
+    body: "Tasks queue up per repository, survive backend restarts, and recover automatically if a worker dies mid-run.",
+    tone: "from-fuchsia-500/20 to-fuchsia-500/0 text-fuchsia-300",
+  },
+];
+
+const STEPS = [
+  { icon: MessageSquareText, title: "Describe the goal", body: "Type what you want in plain English, in the repo you choose." },
+  { icon: Bot, title: "Agents plan the work", body: "The supervisor reads your codebase and splits the task into streams." },
+  { icon: Terminal, title: "Code & verify", body: "Specialists write patches; the sandbox runs your tests until they pass." },
+  { icon: GitBranch, title: "Review & ship", body: "Risky steps wait for you. Verified work is committed, and pushed if you ask." },
+];
+
+const STATS = [
+  { value: "6", label: "specialist agents" },
+  { value: "1", label: "human approval gate" },
+  { value: "Auto", label: "rollback on failure" },
+  { value: "Live", label: "sync to every screen" },
+];
+
+const SECURITY = [
+  { icon: Eye, title: "Approval before risky actions", body: "Wipes, folder deletes and pushes are held until a human approves them." },
+  { icon: RotateCcw, title: "Clean rollback", body: "Stopped or failed tasks reset the repo, and you can rewind to any earlier turn." },
+  { icon: KeyRound, title: "Secret scanning", body: "Patches are scanned for API keys, tokens and private keys before they land." },
+  { icon: Lock, title: "Hashed credentials", body: "Passwords are stored as salted PBKDF2-SHA256 hashes, never in plain text." },
+];
 
 export default function LandingPage() {
   const { user } = useAuth();
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 selection:bg-blue-600 selection:text-white font-sans relative overflow-x-hidden">
-      {/* Background Decorative Glows */}
-      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[1000px] h-[500px] bg-gradient-to-b from-blue-600/20 via-indigo-600/10 to-transparent blur-[140px] pointer-events-none" />
-      <div className="absolute top-[800px] right-0 w-[500px] h-[500px] bg-blue-500/10 blur-[150px] pointer-events-none" />
-      <div className="absolute top-[1600px] left-0 w-[500px] h-[500px] bg-indigo-500/10 blur-[150px] pointer-events-none" />
+    <div className="relative min-h-screen overflow-x-hidden bg-slate-950 text-slate-100">
+      <SiteNav userName={user?.name} />
 
-      {/* Grid Pattern overlay */}
-      <div
-        className="absolute inset-0 opacity-[0.025] pointer-events-none"
-        style={{
-          backgroundImage: `radial-gradient(circle at 1px 1px, white 1px, transparent 0)`,
-          backgroundSize: "32px 32px",
-        }}
-      />
-
-      {/* 1. Header / Navbar */}
-      <header className="sticky top-0 z-40 bg-slate-950/80 backdrop-blur-xl border-b border-slate-800/80 px-4 sm:px-8 py-3.5">
-        <div className="max-w-7xl mx-auto flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-3 group">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-blue-500/25 group-hover:scale-105 transition-transform duration-200">
-              <Sparkles className="w-4 h-4" />
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="font-extrabold text-lg text-white tracking-tight">
-                Crewline
-              </span>
-              <span className="px-2 py-0.5 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-400 text-[10px] font-mono font-medium hidden sm:inline">
-                v0.1 Beta
-              </span>
-            </div>
-          </Link>
-
-          {/* Nav links */}
-          <nav className="hidden md:flex items-center gap-6 text-xs font-medium text-slate-400">
-            <a href="#features" className="hover:text-white transition-colors">
-              Features
-            </a>
-            <a href="#architecture" className="hover:text-white transition-colors">
-              Architecture
-            </a>
-            <a href="#security" className="hover:text-white transition-colors">
-              Security
-            </a>
-          </nav>
-
-          {/* User / CTA buttons */}
-          <div className="flex items-center gap-3">
-            {user ? (
-              <div className="flex items-center gap-3">
-                <span className="text-xs text-slate-300 font-medium hidden sm:inline">
-                  Hi, <span className="font-semibold text-white">{user.name.split(" ")[0]}</span>
-                </span>
-                <Link
-                  href="/dashboard"
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-xs font-semibold shadow-md shadow-blue-600/20 transition-all duration-200"
-                >
-                  <span>Open Workspace</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </Link>
-              </div>
-            ) : (
-              <>
-                <Link
-                  href="/login"
-                  className="px-3.5 py-1.5 rounded-xl text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-900 border border-slate-800 transition-colors"
-                >
-                  Sign In
-                </Link>
-                <Link
-                  href="/signup"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-xs font-semibold shadow-md shadow-blue-600/25 transition-all"
-                >
-                  <span>Get Started</span>
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </Link>
-              </>
-            )}
-          </div>
-        </div>
-      </header>
-
-      {/* 2. Hero Section */}
-      <section className="relative z-10 pt-16 pb-20 sm:pt-24 sm:pb-28 px-4 sm:px-8 max-w-7xl mx-auto text-center">
-        {/* Announcement Pill */}
-        <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-300 text-xs font-medium mb-6 animate-in fade-in duration-300">
-          <span className="w-2 h-2 rounded-full bg-blue-400 animate-pulse" />
-          <span>Autonomous Multi-Agent SWE Platform</span>
-          <span className="text-slate-500">•</span>
-          <span className="text-slate-400 text-[11px]">Powered by Convex & LangGraph</span>
+      {/* ───────────── Hero ───────────── */}
+      <section className="relative isolate">
+        <div className="absolute inset-0 -z-10 overflow-hidden">
+          <div className="aurora-blob -left-40 -top-40 h-[520px] w-[520px] bg-indigo-600/50" />
+          <div className="aurora-blob -right-32 top-10 h-[460px] w-[460px] bg-sky-500/35 [animation-delay:-6s]" />
+          <div className="aurora-blob left-1/3 top-72 h-[380px] w-[380px] bg-fuchsia-600/30 [animation-delay:-12s]" />
+          <div className="bg-dot-grid absolute inset-0" />
+          <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-b from-transparent to-slate-950" />
         </div>
 
-        {/* Hero Title */}
-        <h1 className="text-4xl sm:text-6xl lg:text-7xl font-extrabold text-white tracking-tight max-w-4xl mx-auto leading-[1.1] mb-6">
-          Ship Software Autonomously with{" "}
-          <span className="bg-gradient-to-r from-blue-400 via-indigo-300 to-blue-200 bg-clip-text text-transparent">
-            Specialized AI Fleets
-          </span>
-        </h1>
-
-        {/* Hero Subtitle */}
-        <p className="text-sm sm:text-lg text-slate-400 max-w-2xl mx-auto leading-relaxed mb-8">
-          Crewline transforms high-level engineering goals into self-healing, multi-agent workflows.
-          Codebase indexing, AST analysis, automated verification, and human-in-the-loop governance.
-        </p>
-
-        {/* CTA Buttons */}
-        <div className="flex flex-col sm:flex-row items-center justify-center gap-3.5 mb-14">
-          <Link
-            href="/dashboard"
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-sm font-semibold shadow-xl shadow-blue-600/30 transition-all duration-200 group"
-          >
-            <span>Launch Workspace</span>
-            <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
-          </Link>
-
-          {!user && (
-            <Link
-              href="/signup"
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl bg-slate-900/90 hover:bg-slate-800 border border-slate-800 text-slate-200 text-sm font-medium transition-all"
-            >
-              <span>Create Account (Free)</span>
-            </Link>
-          )}
-
+        <div className="mx-auto max-w-7xl px-4 pb-20 pt-14 text-center sm:px-6 sm:pt-20 lg:px-8 lg:pb-28 lg:pt-24">
           <a
-            href="#features"
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-5 py-3.5 rounded-2xl text-slate-400 hover:text-white text-sm font-medium transition-colors"
+            href="#pipeline"
+            className="group mx-auto inline-flex max-w-full items-center gap-2 rounded-full border border-indigo-400/20 bg-indigo-500/10 py-1 pl-1 pr-3 text-xs text-indigo-200 animate-fade-up transition-colors hover:border-indigo-400/40"
           >
-            <span>Learn How It Works</span>
-            <ChevronRight className="w-4 h-4" />
+            <span className="rounded-full bg-indigo-500 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">New</span>
+            <span className="truncate">Durable task queue with crash recovery</span>
+            <ArrowRight className="h-3.5 w-3.5 shrink-0 transition-transform group-hover:translate-x-0.5" />
           </a>
-        </div>
 
-        {/* Hero Interactive Workspace Preview Card */}
-        <div className="relative max-w-5xl mx-auto rounded-3xl p-1.5 bg-gradient-to-b from-slate-700/50 via-slate-800/20 to-transparent shadow-2xl">
-          <div className="bg-slate-950/90 rounded-[22px] border border-slate-800/90 overflow-hidden shadow-2xl">
-            {/* Window bar */}
-            <div className="px-4 py-3 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="w-3 h-3 rounded-full bg-rose-500/80" />
-                <span className="w-3 h-3 rounded-full bg-amber-500/80" />
-                <span className="w-3 h-3 rounded-full bg-emerald-500/80" />
-                <span className="ml-2 text-[11px] font-mono text-slate-400">
-                  crewline-fleet://workspace/math_calculator
-                </span>
-              </div>
-              <div className="flex items-center gap-2 text-[11px] font-mono text-slate-400">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                <span>Turn 1 Verified</span>
-              </div>
-            </div>
+          <h1
+            className="mx-auto mt-7 max-w-4xl text-balance font-display text-[2.6rem] font-extrabold leading-[1.05] tracking-tight text-white animate-fade-up sm:text-6xl lg:text-7xl"
+            style={{ animationDelay: "80ms" }}
+          >
+            Ship software with <span className="text-gradient">AI agent fleets</span> you can trust
+          </h1>
 
-            {/* Visual Canvas Simulation */}
-            <div className="p-6 sm:p-8 grid grid-cols-1 md:grid-cols-5 gap-3 relative text-left">
-              {/* Node 1 */}
-              <div className="bg-slate-900/90 border border-cyan-500/30 rounded-2xl p-4 space-y-2">
-                <div className="w-8 h-8 rounded-xl bg-cyan-500/20 text-cyan-400 flex items-center justify-center">
-                  <FolderTree className="w-4 h-4" />
-                </div>
-                <div className="text-xs font-bold text-white">1. Indexer</div>
-                <div className="text-[11px] text-slate-400">Tree-sitter AST & symbol extraction</div>
-                <span className="inline-block px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-300 text-[10px] font-mono">
-                  Indexed 42 files
-                </span>
-              </div>
-
-              {/* Node 2 */}
-              <div className="bg-slate-900/90 border border-purple-500/30 rounded-2xl p-4 space-y-2">
-                <div className="w-8 h-8 rounded-xl bg-purple-500/20 text-purple-400 flex items-center justify-center">
-                  <Bot className="w-4 h-4" />
-                </div>
-                <div className="text-xs font-bold text-white">2. Supervisor</div>
-                <div className="text-[11px] text-slate-400">Task decomposition & fleet dispatch</div>
-                <span className="inline-block px-2 py-0.5 rounded-full bg-purple-500/10 text-purple-300 text-[10px] font-mono">
-                  2 Sub-agents
-                </span>
-              </div>
-
-              {/* Node 3 */}
-              <div className="bg-slate-900/90 border border-blue-500/30 rounded-2xl p-4 space-y-2">
-                <div className="w-8 h-8 rounded-xl bg-blue-500/20 text-blue-400 flex items-center justify-center">
-                  <Code2 className="w-4 h-4" />
-                </div>
-                <div className="text-xs font-bold text-white">3. Coder Agent</div>
-                <div className="text-[11px] text-slate-400">Targeted unified git patch synthesis</div>
-                <span className="inline-block px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-300 text-[10px] font-mono">
-                  +18 / -4 lines
-                </span>
-              </div>
-
-              {/* Node 4 */}
-              <div className="bg-slate-900/90 border border-amber-500/30 rounded-2xl p-4 space-y-2">
-                <div className="w-8 h-8 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center">
-                  <ShieldCheck className="w-4 h-4" />
-                </div>
-                <div className="text-xs font-bold text-white">4. HITL Risk Gate</div>
-                <div className="text-[11px] text-slate-400">Real-time evaluator safety check</div>
-                <span className="inline-block px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-300 text-[10px] font-mono">
-                  Auto-Approved
-                </span>
-              </div>
-
-              {/* Node 5 */}
-              <div className="bg-slate-900/90 border border-emerald-500/30 rounded-2xl p-4 space-y-2">
-                <div className="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
-                  <CheckCircle2 className="w-4 h-4" />
-                </div>
-                <div className="text-xs font-bold text-white">5. Test Sandbox</div>
-                <div className="text-[11px] text-slate-400">Docker sandbox & pytest execution</div>
-                <span className="inline-block px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-300 text-[10px] font-mono">
-                  3/3 Passed
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 3. Core Features Grid */}
-      <section id="features" className="py-20 px-4 sm:px-8 max-w-7xl mx-auto border-t border-slate-800/80">
-        <div className="text-center space-y-3 mb-16">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-500/10 text-blue-400 text-xs font-semibold">
-            <Zap className="w-3.5 h-3.5" />
-            <span>Built For Autonomous Engineering</span>
-          </div>
-          <h2 className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">
-            Engineered for Precision, Safety & Scale
-          </h2>
-          <p className="text-xs sm:text-sm text-slate-400 max-w-xl mx-auto">
-            Traditional AI code generators hallucinate file paths and break codebases. Crewline treats engineering as a verified, observable system.
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {/* Feature 1 */}
-          <div className="p-6 rounded-3xl bg-slate-900/60 border border-slate-800 hover:border-blue-500/40 transition-all duration-200 space-y-3">
-            <div className="w-10 h-10 rounded-2xl bg-blue-500/10 border border-blue-500/20 text-blue-400 flex items-center justify-center">
-              <Layers className="w-5 h-5" />
-            </div>
-            <h3 className="text-base font-bold text-white">Continuous Multi-Turn Memory</h3>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              Iteratively refine code turn-by-turn. Crewline remembers past tool executions, test outputs, and rollback history across the entire session.
-            </p>
-          </div>
-
-          {/* Feature 2 */}
-          <div className="p-6 rounded-3xl bg-slate-900/60 border border-slate-800 hover:border-cyan-500/40 transition-all duration-200 space-y-3">
-            <div className="w-10 h-10 rounded-2xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-400 flex items-center justify-center">
-              <FolderTree className="w-5 h-5" />
-            </div>
-            <h3 className="text-base font-bold text-white">Intelligent Codebase Indexing</h3>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              Tree-sitter AST extraction discovers functions, classes, and cross-file dependencies so agents never guess function names or imports.
-            </p>
-          </div>
-
-          {/* Feature 3 */}
-          <div className="p-6 rounded-3xl bg-slate-900/60 border border-slate-800 hover:border-amber-500/40 transition-all duration-200 space-y-3">
-            <div className="w-10 h-10 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center">
-              <ShieldCheck className="w-5 h-5" />
-            </div>
-            <h3 className="text-base font-bold text-white">Human-In-The-Loop Risk Gate</h3>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              Automated risk evaluation gates high-impact actions like destructive file deletions, package updates, or security-sensitive changes for your review.
-            </p>
-          </div>
-
-          {/* Feature 4 */}
-          <div className="p-6 rounded-3xl bg-slate-900/60 border border-slate-800 hover:border-emerald-500/40 transition-all duration-200 space-y-3">
-            <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center">
-              <Terminal className="w-5 h-5" />
-            </div>
-            <h3 className="text-base font-bold text-white">Self-Healing Test Sandbox</h3>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              Every unified git patch is executed inside an isolated sandbox with automated pytest/PlatformIO checks. If tests fail, agents auto-correct with exact stack traces.
-            </p>
-          </div>
-
-          {/* Feature 5 */}
-          <div className="p-6 rounded-3xl bg-slate-900/60 border border-slate-800 hover:border-purple-500/40 transition-all duration-200 space-y-3">
-            <div className="w-10 h-10 rounded-2xl bg-purple-500/10 border border-purple-500/20 text-purple-400 flex items-center justify-center">
-              <GitMerge className="w-5 h-5" />
-            </div>
-            <h3 className="text-base font-bold text-white">ChatGPT-Style Project Hub</h3>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              Switch smoothly between multiple repositories and projects. All turns, step logs, AST trees, and chat sessions are preserved in Convex.
-            </p>
-          </div>
-
-          {/* Feature 6 */}
-          <div className="p-6 rounded-3xl bg-slate-900/60 border border-slate-800 hover:border-indigo-500/40 transition-all duration-200 space-y-3">
-            <div className="w-10 h-10 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 flex items-center justify-center">
-              <Lock className="w-5 h-5" />
-            </div>
-            <h3 className="text-base font-bold text-white">Hardened Authentication</h3>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              Zero plaintext passwords. Powered by PBKDF2 with SHA-256 and unique cryptographic salts, plus official Google Identity Services OAuth integration.
-            </p>
-          </div>
-        </div>
-      </section>
-
-      {/* 4. Architecture Section */}
-      <section id="architecture" className="py-20 px-4 sm:px-8 max-w-7xl mx-auto border-t border-slate-800/80">
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
-          <div className="space-y-5 text-left">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-500/10 text-indigo-400 text-xs font-semibold">
-              <Cpu className="w-3.5 h-3.5" />
-              <span>Observable Agent Graph</span>
-            </div>
-            <h2 className="text-3xl sm:text-4xl font-extrabold text-white tracking-tight">
-              A Transparent, Inspectable Workflow Pipeline
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
-              Click on any node in the reactive workflow canvas to inspect exactly what the agent explored, what sub-tasks it spawned, the unified git diff generated, and the raw sandbox logs.
-            </p>
-
-            <div className="space-y-3 pt-2">
-              <div className="flex items-start gap-3">
-                <div className="w-6 h-6 rounded-lg bg-blue-500/10 text-blue-400 flex items-center justify-center shrink-0 mt-0.5">
-                  <CheckCircle2 className="w-4 h-4" />
-                </div>
-                <div>
-                  <h4 className="text-xs font-bold text-white">Full AST Symbol Resolution</h4>
-                  <p className="text-[11px] text-slate-400">Interactive code drawer lets you view functions, docstrings, and cross-file callers.</p>
-                </div>
-              </div>
-
-              <div className="flex items-start gap-3">
-                <div className="w-6 h-6 rounded-lg bg-blue-500/10 text-blue-400 flex items-center justify-center shrink-0 mt-0.5">
-                  <CheckCircle2 className="w-4 h-4" />
-                </div>
-                <div>
-                  <h4 className="text-xs font-bold text-white">Zero Dirty Repositories</h4>
-                  <p className="text-[11px] text-slate-400">If a task is stopped or tests fail, git working copies are immediately reset and rolled back.</p>
-                </div>
-              </div>
-
-              <div className="flex items-start gap-3">
-                <div className="w-6 h-6 rounded-lg bg-blue-500/10 text-blue-400 flex items-center justify-center shrink-0 mt-0.5">
-                  <CheckCircle2 className="w-4 h-4" />
-                </div>
-                <div>
-                  <h4 className="text-xs font-bold text-white">Reactive Convex Sync</h4>
-                  <p className="text-[11px] text-slate-400">Zero polling. WebSockets stream every agent thought, step token, and approval request instantly.</p>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="p-6 rounded-3xl bg-slate-900/70 border border-slate-800 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-              <span className="text-xs font-bold text-white uppercase tracking-wider">Fleet Execution Stages</span>
-              <span className="text-[11px] font-mono text-emerald-400">All Systems Nominal</span>
-            </div>
-
-            <div className="space-y-2.5 text-xs">
-              <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800 flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <span className="w-2 h-2 rounded-full bg-cyan-400" />
-                  <span className="font-semibold text-white">Stage 1: Tree-sitter Code Indexing</span>
-                </div>
-                <span className="text-slate-500 font-mono text-[11px]">0.4s</span>
-              </div>
-
-              <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800 flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <span className="w-2 h-2 rounded-full bg-purple-400" />
-                  <span className="font-semibold text-white">Stage 2: Lead Supervisor Planning</span>
-                </div>
-                <span className="text-slate-500 font-mono text-[11px]">1.2s</span>
-              </div>
-
-              <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800 flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <span className="w-2 h-2 rounded-full bg-blue-400" />
-                  <span className="font-semibold text-white">Stage 3: Targeted Coder Patch Synthesis</span>
-                </div>
-                <span className="text-slate-500 font-mono text-[11px]">2.1s</span>
-              </div>
-
-              <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800 flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <span className="w-2 h-2 rounded-full bg-amber-400" />
-                  <span className="font-semibold text-white">Stage 4: AST Security & Risk Gate</span>
-                </div>
-                <span className="text-slate-500 font-mono text-[11px]">0.3s</span>
-              </div>
-
-              <div className="p-3 rounded-xl bg-slate-950/70 border border-slate-800 flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                  <span className="font-semibold text-white">Stage 5: Sandbox Test & Convergence</span>
-                </div>
-                <span className="text-slate-500 font-mono text-[11px]">1.8s</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 5. Call To Action Banner */}
-      <section className="py-20 px-4 sm:px-8 max-w-5xl mx-auto text-center relative z-10">
-        <div className="p-8 sm:p-14 rounded-3xl bg-gradient-to-b from-blue-950/60 via-slate-900/80 to-slate-950 border border-blue-500/20 shadow-2xl relative overflow-hidden space-y-6">
-          <div className="w-12 h-12 mx-auto rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-lg shadow-blue-500/30">
-            <Sparkles className="w-6 h-6" />
-          </div>
-
-          <h2 className="text-3xl sm:text-5xl font-extrabold text-white tracking-tight">
-            Ready to Build with Autonomous Agents?
-          </h2>
-
-          <p className="text-xs sm:text-sm text-slate-400 max-w-xl mx-auto leading-relaxed">
-            Create your account in seconds, select a workspace repository, and let Crewline plan, write, and verify your next software feature.
+          <p
+            className="mx-auto mt-6 max-w-2xl text-balance text-base leading-relaxed text-slate-400 animate-fade-up sm:text-lg"
+            style={{ animationDelay: "160ms" }}
+          >
+            Crewline turns a plain-English goal into a team of agents that plan, write, test and review code in your repo, and
+            stops to ask you before anything risky.
           </p>
 
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+          <div
+            className="mx-auto mt-9 flex max-w-md flex-col items-stretch gap-3 animate-fade-up sm:max-w-none sm:flex-row sm:items-center sm:justify-center"
+            style={{ animationDelay: "240ms" }}
+          >
             <Link
               href="/dashboard"
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-sm font-semibold shadow-xl shadow-blue-600/30 transition-all cursor-pointer"
+              className="btn-shine group inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-indigo-500 to-violet-500 px-6 py-3.5 text-[15px] font-semibold text-white shadow-glow-lg transition-transform duration-300 ease-out-expo hover:-translate-y-0.5"
             >
-              <span>Launch Workspace</span>
-              <ArrowRight className="w-4 h-4" />
+              Launch workspace
+              <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
             </Link>
-
             {!user && (
               <Link
                 href="/signup"
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-white text-sm font-medium transition-all"
+                className="glass inline-flex items-center justify-center rounded-2xl px-6 py-3.5 text-[15px] font-medium text-slate-100 transition-colors hover:bg-white/[0.07]"
               >
-                <span>Create Free Account</span>
+                Create free account
               </Link>
             )}
+          </div>
+
+          <p className="mt-5 text-xs text-slate-500 animate-fade-up" style={{ animationDelay: "320ms" }}>
+            Plan · Code · Test · Review · Ship
+          </p>
+
+          <div id="pipeline" className="mt-14 scroll-mt-24 animate-fade-up sm:mt-16" style={{ animationDelay: "380ms" }}>
+            <PipelineDemo />
           </div>
         </div>
       </section>
 
-      {/* 6. Footer */}
-      <footer className="border-t border-slate-900 bg-slate-950 py-10 px-4 sm:px-8 text-center text-xs text-slate-500">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-2">
-            <div className="w-6 h-6 rounded-lg bg-blue-600 flex items-center justify-center text-white text-xs font-bold">
-              <Sparkles className="w-3 h-3" />
+      {/* ───────────── Stats ───────────── */}
+      <section className="border-y border-white/[0.06] bg-white/[0.015]">
+        <div className="mx-auto grid max-w-7xl grid-cols-2 gap-px px-4 sm:px-6 md:grid-cols-4 lg:px-8">
+          {STATS.map((s, i) => (
+            <Reveal key={s.label} delay={i * 80} className="px-2 py-8 text-center sm:py-10">
+              <div className="font-display text-3xl font-extrabold text-white sm:text-4xl">{s.value}</div>
+              <div className="mt-1 text-xs text-slate-400 sm:text-sm">{s.label}</div>
+            </Reveal>
+          ))}
+        </div>
+      </section>
+
+      {/* ───────────── Features ───────────── */}
+      <section id="features" className="relative scroll-mt-16 py-20 sm:py-28">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <Reveal className="mx-auto max-w-2xl text-center">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/20 bg-sky-500/10 px-3 py-1 text-xs font-medium text-sky-300">
+              <Zap className="h-3.5 w-3.5" /> Built for real codebases
+            </span>
+            <h2 className="mt-5 text-balance font-display text-3xl font-extrabold tracking-tight text-white sm:text-5xl">
+              Precise, safe and observable by design
+            </h2>
+            <p className="mt-4 text-balance text-base text-slate-400">
+              Most AI code generators guess file paths and break things. Crewline treats engineering as a verified, inspectable
+              system.
+            </p>
+          </Reveal>
+
+          <div className="mt-14 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 lg:gap-5">
+            {FEATURES.map((f, i) => {
+              const Icon = f.icon;
+              return (
+                <Reveal key={f.title} delay={(i % 3) * 90}>
+                  <SpotlightCard className="h-full p-6 sm:p-7">
+                    <div className={`inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-b ring-1 ring-white/10 ${f.tone}`}>
+                      <Icon className="h-5 w-5" />
+                    </div>
+                    <h3 className="mt-5 font-display text-lg font-bold text-white">{f.title}</h3>
+                    <p className="mt-2 text-sm leading-relaxed text-slate-400">{f.body}</p>
+                  </SpotlightCard>
+                </Reveal>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* ───────────── How it works ───────────── */}
+      <section id="how-it-works" className="relative scroll-mt-16 border-t border-white/[0.06] py-20 sm:py-28">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <Reveal className="mx-auto max-w-2xl text-center">
+            <h2 className="text-balance font-display text-3xl font-extrabold tracking-tight text-white sm:text-5xl">From prompt to verified commit</h2>
+            <p className="mt-4 text-base text-slate-400">Four steps, every one of them visible on the live canvas.</p>
+          </Reveal>
+
+          <ol className="relative mt-14 grid gap-6 md:grid-cols-4 md:gap-5">
+            <li
+              aria-hidden="true"
+              className="pointer-events-none absolute bottom-2 left-[22px] top-2 w-px bg-gradient-to-b from-indigo-500/60 via-violet-500/40 to-transparent md:bottom-auto md:left-0 md:right-0 md:top-[22px] md:h-px md:w-auto md:bg-gradient-to-r"
+            />
+            {STEPS.map((s, i) => {
+              const Icon = s.icon;
+              return (
+                <Reveal as="li" key={s.title} delay={i * 110} className="relative flex gap-4 md:flex-col md:gap-5">
+                  <span className="relative z-10 flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-indigo-400/30 bg-slate-950 text-indigo-300 shadow-glow">
+                    <Icon className="h-5 w-5" />
+                  </span>
+                  <div>
+                    <div className="font-mono text-[11px] uppercase tracking-[0.18em] text-indigo-300/80">Step {i + 1}</div>
+                    <h3 className="mt-1 font-display text-lg font-bold text-white">{s.title}</h3>
+                    <p className="mt-1.5 text-sm leading-relaxed text-slate-400">{s.body}</p>
+                  </div>
+                </Reveal>
+              );
+            })}
+          </ol>
+        </div>
+      </section>
+
+      {/* ───────────── Observability ───────────── */}
+      <section className="relative overflow-hidden border-t border-white/[0.06] py-20 sm:py-28">
+        <div className="aurora-blob -right-40 top-10 h-[420px] w-[420px] bg-violet-600/25" />
+        <div className="mx-auto grid max-w-7xl items-center gap-12 px-4 sm:px-6 lg:grid-cols-2 lg:gap-16 lg:px-8">
+          <Reveal>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-400/20 bg-violet-500/10 px-3 py-1 text-xs font-medium text-violet-300">
+              <History className="h-3.5 w-3.5" /> Observable agent graph
+            </span>
+            <h2 className="mt-5 text-balance font-display text-3xl font-extrabold tracking-tight text-white sm:text-5xl">
+              See every decision, live
+            </h2>
+            <p className="mt-4 text-base leading-relaxed text-slate-400">
+              Click any node on the workflow canvas to see what the agent read, which sub-tasks it spawned, the exact diff, and the
+              raw sandbox output. Updates stream in as they happen.
+            </p>
+            <ul className="mt-8 space-y-4">
+              {[
+                ["Symbol explorer", "Browse files, functions and docstrings from the codebase drawer."],
+                ["Time travel", "Rewind the repo and the agents' memory to any earlier turn."],
+                ["Real-time sync", "Every step, log line and approval request appears instantly."],
+              ].map(([title, body]) => (
+                <li key={title} className="flex gap-3">
+                  <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" />
+                  <div>
+                    <div className="text-sm font-semibold text-white">{title}</div>
+                    <div className="text-sm text-slate-400">{body}</div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </Reveal>
+          <Reveal delay={120}>
+            <LiveLog />
+          </Reveal>
+        </div>
+      </section>
+
+      {/* ───────────── Security ───────────── */}
+      <section id="security" className="scroll-mt-16 border-t border-white/[0.06] py-20 sm:py-28">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <Reveal className="mx-auto max-w-2xl text-center">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/20 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300">
+              <ShieldCheck className="h-3.5 w-3.5" /> Safe by default
+            </span>
+            <h2 className="mt-5 text-balance font-display text-3xl font-extrabold tracking-tight text-white sm:text-5xl">You stay in control</h2>
+          </Reveal>
+          <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {SECURITY.map((s, i) => {
+              const Icon = s.icon;
+              return (
+                <Reveal key={s.title} delay={i * 80}>
+                  <div className="glass h-full rounded-3xl p-6 transition-transform duration-300 ease-out-expo hover:-translate-y-1">
+                    <Icon className="h-5 w-5 text-emerald-300" />
+                    <h3 className="mt-4 font-semibold text-white">{s.title}</h3>
+                    <p className="mt-1.5 text-sm leading-relaxed text-slate-400">{s.body}</p>
+                  </div>
+                </Reveal>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* ───────────── CTA ───────────── */}
+      <section className="px-4 pb-24 sm:px-6 lg:px-8">
+        <Reveal className="relative mx-auto max-w-5xl overflow-hidden rounded-[32px] border border-indigo-400/20 bg-gradient-to-b from-indigo-950/70 to-slate-950 px-6 py-14 text-center sm:px-12 sm:py-20">
+          <div className="aurora-blob -left-20 -top-24 h-72 w-72 bg-indigo-500/40" />
+          <div className="aurora-blob -bottom-24 -right-16 h-72 w-72 bg-fuchsia-500/30 [animation-delay:-8s]" />
+          <div className="relative">
+            <h2 className="text-balance font-display text-3xl font-extrabold tracking-tight text-white sm:text-5xl">
+              Put an agent fleet on your next feature
+            </h2>
+            <p className="mx-auto mt-4 max-w-xl text-balance text-base text-slate-300/90">
+              Point Crewline at a repo, describe the goal, and watch it plan, write and verify the change.
+            </p>
+            <div className="mt-9 flex flex-col items-stretch justify-center gap-3 sm:flex-row sm:items-center">
+              <Link
+                href="/dashboard"
+                className="btn-shine group inline-flex items-center justify-center gap-2 rounded-2xl bg-white px-6 py-3.5 text-[15px] font-semibold text-slate-900 transition-transform duration-300 ease-out-expo hover:-translate-y-0.5"
+              >
+                Launch workspace <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+              </Link>
+              {!user && (
+                <Link
+                  href="/signup"
+                  className="inline-flex items-center justify-center rounded-2xl border border-white/15 px-6 py-3.5 text-[15px] font-medium text-white transition-colors hover:bg-white/10"
+                >
+                  Create free account
+                </Link>
+              )}
             </div>
-            <span className="font-bold text-slate-300">Crewline</span>
-            <span>• Autonomous Multi-Agent SWE Platform</span>
           </div>
+        </Reveal>
+      </section>
 
-          <div className="flex items-center gap-6">
-            <Link href="/login" className="hover:text-slate-300 transition-colors">
-              Sign In
-            </Link>
-            <Link href="/signup" className="hover:text-slate-300 transition-colors">
-              Sign Up
-            </Link>
-            <Link href="/dashboard" className="hover:text-slate-300 transition-colors">
-              Workspace
-            </Link>
+      {/* ───────────── Footer ───────────── */}
+      <footer className="border-t border-white/[0.06]">
+        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-6 px-4 py-10 sm:flex-row sm:px-6 lg:px-8">
+          <div className="flex flex-col items-center gap-2 sm:items-start">
+            <Logo size="sm" />
+            <p className="text-xs text-slate-500">Autonomous multi-agent software engineering.</p>
           </div>
-
-          <div className="text-[11px] text-slate-600">
-            © {new Date().getFullYear()} Crewline. Built with Next.js & Convex.
-          </div>
+          <nav className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-sm text-slate-400">
+            <a href="#features" className="transition-colors hover:text-white">Features</a>
+            <a href="#security" className="transition-colors hover:text-white">Security</a>
+            <Link href="/login" className="transition-colors hover:text-white">Sign in</Link>
+            <Link href="/dashboard" className="transition-colors hover:text-white">Workspace</Link>
+          </nav>
+          <p className="text-xs text-slate-600">© {new Date().getFullYear()} Crewline · Next.js & Convex</p>
         </div>
       </footer>
     </div>
