@@ -882,6 +882,23 @@ export function WorkflowCanvas({
     };
   }, [displayRuns, steps, run]);
 
+  // When a run's graph first renders in a viewport narrower than the canvas
+  // (phones, tablets, an open sidebar), scroll so the first node is centred
+  // instead of showing the empty left edge.
+  const centeredRunRef = useRef<string | null>(null);
+  useEffect(() => {
+    const container = containerRef.current;
+    const runId = run?._id ?? null;
+    if (!container || nodes.length === 0 || centeredRunRef.current === runId) return;
+    const firstNode = container.querySelector<HTMLElement>(".animate-node-pop");
+    if (!firstNode || container.scrollWidth <= container.clientWidth) return;
+    const nodeRect = firstNode.getBoundingClientRect();
+    const boxRect = container.getBoundingClientRect();
+    const nodeCenter = nodeRect.left - boxRect.left + container.scrollLeft + nodeRect.width / 2;
+    container.scrollLeft = Math.max(0, nodeCenter - container.clientWidth / 2);
+    centeredRunRef.current = runId;
+  }, [nodes.length, run?._id]);
+
   // Zoom handlers
   const handleZoomIn = () => setZoom((z) => Math.min(1.5, z + 0.1));
   const handleZoomOut = () => setZoom((z) => Math.max(0.5, z - 0.1));
