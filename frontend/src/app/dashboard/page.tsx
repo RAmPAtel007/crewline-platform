@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { useQuery, useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
@@ -559,38 +559,58 @@ export default function DashboardPage() {
               sessionId={sessionId}
             />
           ) : isSubmitting ? (
-            <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center text-slate-500 n8n-canvas-bg">
-              <div className="w-14 h-14 rounded-2xl bg-white border border-slate-200/90 shadow-sm flex items-center justify-center mb-4">
-                <Loader2 className="w-7 h-7 text-blue-600 animate-spin" />
+            <div className="n8n-canvas-bg flex h-full w-full flex-col items-center justify-center p-6 text-center">
+              <div className="relative mb-6 animate-in fade-in zoom-in-95 duration-500">
+                <span className="absolute inset-0 animate-ping-slow rounded-3xl bg-indigo-400/25" />
+                <div className="relative flex h-16 w-16 items-center justify-center rounded-3xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-xl shadow-indigo-500/30">
+                  <Loader2 className="h-7 w-7 animate-spin" />
+                </div>
               </div>
-              <h2 className="text-xl font-bold text-slate-800 mb-1.5">
-                Initializing Autonomous Fleet...
+              <h2 className="font-display text-xl font-bold text-slate-900 animate-in fade-in slide-in-from-bottom-2 duration-500 sm:text-2xl">
+                Assembling your agent fleet…
               </h2>
-              <p className="text-xs text-slate-500 max-w-md mb-6 leading-relaxed">
-                Setting up Turn 1 for <span className="font-semibold text-slate-800">{activeProject?.name || "Project"}</span> in{" "}
-                <span className="font-mono text-blue-600">{activeRepo}</span>. Exploring codebase and preparing task execution graph.
+              <p className="mt-2 max-w-md text-sm leading-relaxed text-slate-500 animate-in fade-in slide-in-from-bottom-2 duration-700">
+                Setting up turn 1 for <span className="font-semibold text-slate-800">{activeProject?.name || "your project"}</span> in{" "}
+                <span className="break-all font-mono text-indigo-600">{activeRepo}</span>: reading the codebase and planning the work.
               </p>
             </div>
           ) : (
-            <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center text-slate-500 n8n-canvas-bg">
-              <div className="w-14 h-14 rounded-2xl bg-white border border-slate-200/90 shadow-sm flex items-center justify-center mb-4">
-                <Sparkles className="w-7 h-7 text-blue-600" />
+            <div className="n8n-canvas-bg flex h-full w-full flex-col items-center justify-center overflow-y-auto p-6 text-center">
+              <div className="relative mb-6 animate-in fade-in zoom-in-95 duration-500">
+                <div className="absolute -inset-6 rounded-full bg-indigo-400/20 blur-2xl" />
+                <div className="relative flex h-16 w-16 animate-float-slow items-center justify-center rounded-3xl bg-gradient-to-br from-sky-400 via-indigo-500 to-violet-600 text-white shadow-xl shadow-indigo-500/30">
+                  <Sparkles className="h-7 w-7" />
+                </div>
               </div>
-              <h2 className="text-xl font-bold text-slate-800 mb-1.5">
-                {activeProject ? activeProject.name : "Workspace Ready"}
+              <h2 className="font-display text-2xl font-bold tracking-tight text-slate-900 animate-in fade-in slide-in-from-bottom-2 duration-500 sm:text-3xl">
+                {activeProject ? activeProject.name : "Your workspace is ready"}
               </h2>
-              <p className="text-xs text-slate-500 max-w-md mb-2 leading-relaxed">
-                Directory: <span className="font-mono text-blue-600 font-semibold">{activeRepo}</span>
+              <button
+                onClick={() => setIsCodebaseExplorerOpen(true)}
+                className="mt-3 inline-flex max-w-full items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 font-mono text-xs text-slate-600 shadow-xs transition-colors animate-in fade-in duration-700 hover:border-indigo-300 hover:text-indigo-700"
+                title="Browse this repository"
+              >
+                <FolderCode className="h-3.5 w-3.5 shrink-0 text-indigo-500" />
+                <span className="truncate">{activeRepo}</span>
+              </button>
+              <p className="mt-4 max-w-md text-sm leading-relaxed text-slate-500 animate-in fade-in slide-in-from-bottom-2 duration-700">
+                Describe what you want in the box below. Crewline reads the codebase, splits the work between specialist agents, and
+                verifies every change.
               </p>
-              <p className="text-xs text-slate-500 max-w-md mb-6 leading-relaxed">
-                Type your instructions in the command bar below to begin. Crewline will explore the codebase, spawn specialized agent tracks, and execute verified changes.
-              </p>
+              <div className="mt-6 flex flex-wrap items-center justify-center gap-2 text-xs text-slate-500 animate-in fade-in duration-1000">
+                {["Plan", "Code", "Test", "Review", "Ship"].map((s, i) => (
+                  <React.Fragment key={s}>
+                    {i > 0 && <ArrowRight className="h-3 w-3 text-slate-300" />}
+                    <span className="rounded-full border border-slate-200 bg-white/80 px-2.5 py-1 font-medium">{s}</span>
+                  </React.Fragment>
+                ))}
+              </div>
               <button
                 onClick={() => setIsNewProjectModalOpen(true)}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+                className="mt-7 inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-xs transition-all hover:-translate-y-0.5 hover:border-indigo-300 hover:shadow-md"
               >
-                <Plus className="w-3.5 h-3.5 text-blue-600" />
-                <span>Switch or Create Project</span>
+                <Plus className="h-4 w-4 text-indigo-600" />
+                Switch or create project
               </button>
             </div>
           )}
@@ -622,8 +642,11 @@ export default function DashboardPage() {
 
         {/* 5. Slide-Over Runs & Turns History Drawer */}
         {isHistoryDrawerOpen && (
-          <div className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-xs animate-in fade-in duration-150">
-            <div className="w-80 sm:w-96 bg-white border-l border-slate-200 h-full shadow-2xl flex flex-col animate-in slide-in-from-right duration-200">
+          <div
+            className="fixed inset-0 z-50 flex justify-end bg-slate-950/40 backdrop-blur-xs animate-in fade-in duration-200"
+            onClick={(e) => e.target === e.currentTarget && setIsHistoryDrawerOpen(false)}
+          >
+            <div className="flex h-full w-full flex-col border-l border-slate-200 bg-white shadow-2xl animate-in slide-in-from-right duration-300 ease-out-expo sm:w-96">
               <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
                 <div className="flex items-center gap-2">
                   <History className="w-4 h-4 text-blue-600" />
