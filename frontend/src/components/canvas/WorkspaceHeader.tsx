@@ -1,24 +1,24 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
-  Sparkles,
-  FolderCode,
-  History,
-  RotateCcw,
   CheckCircle2,
   Clock,
-  XCircle,
-  Plus,
-  PlayCircle,
-  Layers,
+  FolderCode,
   FolderTree,
-  Square,
-  PanelLeft,
+  History,
+  Hourglass,
   LogOut,
+  MoreHorizontal,
+  PanelLeft,
+  Plus,
+  RotateCcw,
+  Square,
   User,
+  XCircle,
 } from "lucide-react";
+import { LogoMark } from "@/components/ui/Logo";
 
 interface WorkspaceHeaderProps {
   activeRepo: string;
@@ -38,6 +38,90 @@ interface WorkspaceHeaderProps {
   onStop?: () => void;
 }
 
+const STATUS: Record<string, { label: string; short: string; className: string; icon: React.ReactNode }> = {
+  RUNNING: {
+    label: "Running",
+    short: "Running",
+    className: "border-indigo-200 bg-indigo-50 text-indigo-700",
+    icon: (
+      <span className="relative flex h-2 w-2">
+        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-indigo-400 opacity-75" />
+        <span className="relative inline-flex h-2 w-2 rounded-full bg-indigo-500" />
+      </span>
+    ),
+  },
+  PENDING: {
+    label: "Queued",
+    short: "Queued",
+    className: "border-sky-200 bg-sky-50 text-sky-700",
+    icon: <Hourglass className="h-3.5 w-3.5 animate-pulse" />,
+  },
+  WAITING_APPROVAL: {
+    label: "Approval needed",
+    short: "Approve",
+    className: "border-amber-300 bg-amber-50 text-amber-800 animate-pulse",
+    icon: <Clock className="h-3.5 w-3.5" />,
+  },
+  SUCCESS: {
+    label: "Turn verified",
+    short: "Verified",
+    className: "border-emerald-200 bg-emerald-50 text-emerald-700",
+    icon: <CheckCircle2 className="h-3.5 w-3.5" />,
+  },
+  FAILED: {
+    label: "Turn failed",
+    short: "Failed",
+    className: "border-rose-200 bg-rose-50 text-rose-700",
+    icon: <XCircle className="h-3.5 w-3.5" />,
+  },
+  CANCELLED: {
+    label: "Stopped",
+    short: "Stopped",
+    className: "border-slate-200 bg-slate-100 text-slate-600",
+    icon: <Square className="h-3 w-3 fill-current" />,
+  },
+  ROLLED_BACK: {
+    label: "Rolled back",
+    short: "Rolled back",
+    className: "border-slate-200 bg-slate-100 text-slate-600",
+    icon: <RotateCcw className="h-3.5 w-3.5" />,
+  },
+};
+
+const READY = {
+  label: "Ready",
+  short: "Ready",
+  className: "border-slate-200 bg-white text-slate-600",
+  icon: <span className="h-2 w-2 rounded-full bg-emerald-500" />,
+};
+
+function IconButton({
+  onClick,
+  title,
+  children,
+  tone = "default",
+}: {
+  onClick?: () => void;
+  title: string;
+  children: React.ReactNode;
+  tone?: "default" | "primary";
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={title}
+      className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-[13px] font-medium transition-all duration-200 hover:-translate-y-px active:translate-y-0 ${
+        tone === "primary"
+          ? "border-indigo-200 bg-indigo-50 text-indigo-700 hover:border-indigo-300 hover:bg-indigo-100"
+          : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
 export function WorkspaceHeader({
   activeRepo,
   sessionId,
@@ -55,189 +139,209 @@ export function WorkspaceHeader({
   onOpenCodebaseExplorer,
   onStop,
 }: WorkspaceHeaderProps) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const status = (activeStatus && STATUS[activeStatus]) || READY;
+  const canStop = !!onStop && (activeStatus === "RUNNING" || activeStatus === "PENDING");
+  // The open sidebar takes 288px, so text labels need one breakpoint more room.
+  const label = isSidebarOpen ? "hidden 2xl:inline" : "hidden xl:inline";
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMenuOpen(false);
+    document.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [menuOpen]);
+
+  const menuItem = (label: string, icon: React.ReactNode, onClick?: () => void, extra?: React.ReactNode) => (
+    <button
+      type="button"
+      onClick={() => {
+        setMenuOpen(false);
+        onClick?.();
+      }}
+      className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm text-slate-700 transition-colors hover:bg-slate-100"
+    >
+      <span className="text-slate-400">{icon}</span>
+      <span className="flex-1">{label}</span>
+      {extra}
+    </button>
+  );
+
   return (
-    <header className="fixed top-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/90 px-4 sm:px-6 py-2.5 shadow-xs">
-      <div className="max-w-7xl mx-auto flex items-center justify-between gap-3 sm:gap-4">
-        {/* Left: Sidebar Toggle + Brand + Active Workspace Repo */}
-        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-          {onToggleSidebar && (
-            <button
-              onClick={onToggleSidebar}
-              title="Toggle Projects Sidebar"
-              className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 border border-slate-200/70 transition-colors cursor-pointer shrink-0"
-            >
-              <PanelLeft className="w-4 h-4" />
-            </button>
+    <header className="absolute inset-x-0 top-0 z-30 border-b border-slate-200/80 bg-white/80 backdrop-blur-xl">
+      <div className="flex h-14 items-center gap-2 px-3 sm:gap-3 sm:px-4 lg:px-5">
+        {/* Left: sidebar toggle, brand, workspace */}
+        {onToggleSidebar && (
+          <button
+            type="button"
+            onClick={onToggleSidebar}
+            title="Toggle projects sidebar"
+            aria-label="Toggle projects sidebar"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition-colors hover:bg-slate-50 hover:text-slate-900"
+          >
+            <PanelLeft className="h-4 w-4" />
+          </button>
+        )}
+
+        {/* The open sidebar already shows the brand */}
+        {!isSidebarOpen && (
+          <>
+            <Link href="/" className="group hidden shrink-0 items-center gap-2 sm:flex" title="Back to the home page">
+              <LogoMark size="sm" className="transition-transform duration-300 ease-out-expo group-hover:rotate-6" />
+            </Link>
+            <div className="hidden h-5 w-px shrink-0 bg-slate-200 sm:block" />
+          </>
+        )}
+
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          {projectName && (
+            <span className={`${label} min-w-0 max-w-[160px] shrink truncate font-display text-sm font-bold text-slate-900`}>{projectName}</span>
           )}
-
-          <Link href="/" className="flex items-center gap-2 shrink-0 group" title="Return to Landing Page">
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-sm shadow-blue-500/20 group-hover:scale-105 transition-transform">
-              <Sparkles className="w-4 h-4" />
-            </div>
-            <span className="font-bold text-slate-900 text-sm tracking-tight hidden sm:inline">
-              Crewline
-            </span>
-          </Link>
-
-          <div className="h-4 w-px bg-slate-200 shrink-0 hidden sm:block" />
-
-          {/* Active Workspace Pill (Click to open Codebase Explorer) */}
-          <div className="flex items-center gap-2 min-w-0">
-            {projectName && (
-              <span className="font-bold text-slate-800 text-xs truncate max-w-[120px] sm:max-w-[180px] hidden md:inline">
-                {projectName}
-              </span>
-            )}
-
-            <button
-              onClick={onOpenCodebaseExplorer}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-800 text-xs font-semibold shrink-0 transition-colors cursor-pointer"
-              title="Click to open Codebase Explorer"
-            >
-              <FolderCode className="w-3.5 h-3.5 text-blue-600" />
-              <span className="truncate max-w-[160px] sm:max-w-xs">{activeRepo}</span>
-            </button>
-
-            <span
-              suppressHydrationWarning
-              className="hidden lg:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-50 border border-slate-200/80 text-slate-500 text-[11px] font-mono shrink-0"
-            >
-              Session #{sessionId ? sessionId.replace("sess-", "").slice(0, 6) : "......"} • Turn {turnCount}
-            </span>
-          </div>
+          <button
+            type="button"
+            onClick={onOpenCodebaseExplorer}
+            title="Open the codebase explorer"
+            className="inline-flex min-w-[96px] max-w-[280px] items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:border-indigo-300 hover:bg-indigo-50/60"
+          >
+            <FolderCode className="h-3.5 w-3.5 shrink-0 text-indigo-500" />
+            <span className="truncate font-mono text-[11.5px]">{activeRepo}</span>
+          </button>
+          <span
+            suppressHydrationWarning
+            className="hidden shrink-0 rounded-full border border-slate-200 bg-white px-2 py-0.5 font-mono text-[11px] text-slate-500 2xl:inline-flex"
+          >
+            #{sessionId ? sessionId.replace("sess-", "").slice(0, 6) : "……"} · turn {turnCount}
+          </span>
         </div>
 
-        {/* Middle / Right: Live Status Badge + Controls */}
-        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-          {/* Status Badge */}
-          {activeStatus === "RUNNING" && (
-            <div className="flex items-center gap-1.5">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-xs font-semibold">
-                <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse" />
-                Running Turn {turnCount}
-              </span>
-              {onStop && (
-                <button
-                  onClick={onStop}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-semibold transition-colors cursor-pointer"
-                  title="Stop running execution"
-                >
-                  <Square className="w-3 h-3 fill-current" />
-                  Stop
-                </button>
-              )}
-            </div>
-          )}
-          {activeStatus === "WAITING_APPROVAL" && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-300 text-amber-700 text-xs font-bold animate-pulse">
-              <Clock className="w-3.5 h-3.5" />
-              Action Required
-            </span>
-          )}
-          {activeStatus === "SUCCESS" && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              Turn Verified
-            </span>
-          )}
-          {activeStatus === "FAILED" && (
-            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold">
-              <XCircle className="w-3.5 h-3.5" />
-              Turn Failed
-            </span>
-          )}
-          {!activeStatus && (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-xs font-medium">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-              Ready
-            </span>
-          )}
-
-          {/* Codebase Explorer Button */}
-          <button
-            onClick={onOpenCodebaseExplorer}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium border border-slate-200/80 transition-colors cursor-pointer"
-            title="Explore Repository Files, AST Symbols & Search"
+        {/* Right: status, stop, actions */}
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <span
+            key={activeStatus || "ready"}
+            className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold animate-in fade-in zoom-in-95 duration-300 ${status.className}`}
           >
-            <FolderTree className="w-3.5 h-3.5 text-blue-600" />
-            <span className="hidden sm:inline">Codebase</span>
-          </button>
+            {status.icon}
+            <span className="hidden lg:inline">{status.label}</span>
+            <span className="sr-only lg:hidden">{status.short}</span>
+          </span>
 
-          {/* Runs History Button */}
-          <button
-            onClick={onOpenHistory}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium border border-slate-200/80 transition-colors cursor-pointer"
-            title="View Turn History"
-          >
-            <History className="w-3.5 h-3.5 text-slate-500" />
-            <span className="hidden sm:inline">Turns</span>
-            <span className="px-1.5 py-0.2 rounded-full bg-slate-200 text-[10px] font-bold">
-              {totalRuns}
-            </span>
-          </button>
-
-          {/* New Project Quick Button */}
-          {onOpenNewProject && (
+          {canStop && (
             <button
-              onClick={onOpenNewProject}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 text-xs font-semibold transition-colors cursor-pointer"
-              title="Create a new project workspace"
+              type="button"
+              onClick={onStop}
+              title="Stop the running task"
+              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-2.5 text-xs font-semibold text-rose-700 transition-colors animate-in fade-in zoom-in-95 duration-300 hover:bg-rose-100"
             >
-              <Plus className="w-3.5 h-3.5 text-blue-600" />
-              <span className="hidden sm:inline">New Project</span>
+              <Square className="h-3 w-3 fill-current" />
+              <span className="hidden sm:inline">Stop</span>
             </button>
           )}
 
-          {/* New Workspace Session */}
-          <button
-            onClick={onNewSession}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 hover:border-slate-300 text-slate-700 text-xs font-medium transition-colors cursor-pointer"
-            title="Start fresh session in current project"
-          >
-            <Plus className="w-3.5 h-3.5 text-slate-400" />
-            <span className="hidden sm:inline">New Turn</span>
-          </button>
+          {/* Desktop actions */}
+          <div className={isSidebarOpen ? "hidden items-center gap-2 lg:flex" : "hidden items-center gap-2 md:flex"}>
+            <IconButton onClick={onOpenCodebaseExplorer} title="Browse files, symbols and search">
+              <FolderTree className="h-4 w-4 text-indigo-500" />
+              <span className={label}>Codebase</span>
+            </IconButton>
+            <IconButton onClick={onOpenHistory} title="Turn history">
+              <History className="h-4 w-4 text-slate-500" />
+              <span className={label}>Turns</span>
+              <span className="rounded-full bg-slate-100 px-1.5 text-[11px] font-bold text-slate-600">{totalRuns}</span>
+            </IconButton>
+            {onOpenNewProject && (
+              <IconButton onClick={onOpenNewProject} title="Create a new project" tone="primary">
+                <Plus className="h-4 w-4" />
+                <span className={label}>New project</span>
+              </IconButton>
+            )}
+            <IconButton onClick={onNewSession} title="Start a fresh session in this project">
+              <RotateCcw className="h-4 w-4 text-slate-500" />
+              <span className="hidden 2xl:inline">New turn</span>
+            </IconButton>
 
-          {/* User Profile or Sign In Link */}
-          {user ? (
-            <div className="flex items-center gap-1.5 pl-1.5 border-l border-slate-200">
-              <div
-                className="w-7 h-7 rounded-lg bg-gradient-to-tr from-blue-600 to-indigo-600 text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-xs"
-                title={user.email}
-              >
-                {user.avatarUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={user.avatarUrl}
-                    alt={user.name}
-                    className="w-full h-full rounded-lg object-cover"
-                  />
-                ) : (
-                  user.name.charAt(0).toUpperCase()
+            {user ? (
+              <div className="flex items-center gap-1 border-l border-slate-200 pl-2">
+                <span
+                  className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 text-xs font-bold text-white"
+                  title={user.email}
+                >
+                  {user.avatarUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={user.avatarUrl} alt={user.name} className="h-full w-full object-cover" />
+                  ) : (
+                    user.name.charAt(0).toUpperCase()
+                  )}
+                </span>
+                {onLogout && (
+                  <button
+                    type="button"
+                    onClick={onLogout}
+                    title="Sign out"
+                    aria-label="Sign out"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600"
+                  >
+                    <LogOut className="h-4 w-4" />
+                  </button>
                 )}
               </div>
-              <span className="text-xs font-semibold text-slate-700 hidden lg:inline max-w-[100px] truncate">
-                {user.name.split(" ")[0]}
-              </span>
-              {onLogout && (
-                <button
-                  onClick={onLogout}
-                  title="Sign out of Crewline"
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-          ) : (
-            <Link
-              href="/login"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-xs transition-colors"
+            ) : (
+              <Link
+                href="/login"
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-slate-900 px-3 text-[13px] font-semibold text-white transition-colors hover:bg-slate-800"
+              >
+                <User className="h-4 w-4" />
+                Sign in
+              </Link>
+            )}
+          </div>
+
+          {/* Mobile menu */}
+          <div ref={menuRef} className={isSidebarOpen ? "relative lg:hidden" : "relative md:hidden"}>
+            <button
+              type="button"
+              onClick={() => setMenuOpen((o) => !o)}
+              aria-expanded={menuOpen}
+              aria-label="More actions"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50"
             >
-              <User className="w-3.5 h-3.5" />
-              <span>Sign In</span>
-            </Link>
-          )}
+              <MoreHorizontal className="h-4 w-4" />
+            </button>
+            {menuOpen && (
+              <div className="absolute right-0 top-11 w-60 origin-top-right rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl shadow-slate-900/10 animate-in fade-in zoom-in-95 slide-in-from-top-1 duration-150">
+                {menuItem("Codebase", <FolderTree className="h-4 w-4" />, onOpenCodebaseExplorer)}
+                {menuItem(
+                  "Turn history",
+                  <History className="h-4 w-4" />,
+                  onOpenHistory,
+                  <span className="rounded-full bg-slate-100 px-1.5 text-[11px] font-bold text-slate-600">{totalRuns}</span>
+                )}
+                {onOpenNewProject && menuItem("New project", <Plus className="h-4 w-4" />, onOpenNewProject)}
+                {menuItem("New turn", <RotateCcw className="h-4 w-4" />, onNewSession)}
+                <div className="my-1 h-px bg-slate-100" />
+                {user ? (
+                  <>
+                    <div className="truncate px-3 py-1.5 text-xs text-slate-400">{user.email}</div>
+                    {onLogout && menuItem("Sign out", <LogOut className="h-4 w-4" />, onLogout)}
+                  </>
+                ) : (
+                  <Link
+                    href="/login"
+                    className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold text-slate-900 hover:bg-slate-100"
+                  >
+                    <User className="h-4 w-4 text-slate-400" /> Sign in
+                  </Link>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </header>
