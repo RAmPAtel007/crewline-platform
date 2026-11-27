@@ -543,7 +543,8 @@ export default function DashboardPage() {
         />
 
         {/* 2. Main Visual Canvas Area */}
-        <div className="flex-1 w-full h-full relative pt-12 pb-32">
+        {/* Bottom padding reserves the height of the floating prompt bar */}
+        <div className="relative h-full w-full flex-1 pb-[184px] pt-14 sm:pb-[200px]">
           {selectedRun ? (
             <WorkflowCanvas
               run={selectedRun}
