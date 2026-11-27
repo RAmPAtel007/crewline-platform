@@ -1,3 +1,5 @@
+const plugin = require("tailwindcss/plugin");
+
 /** @type {import('tailwindcss').Config} */
 module.exports = {
   darkMode: ["class"],
@@ -27,6 +29,14 @@ module.exports = {
         },
         border: "hsl(var(--border))",
       },
+      // Utilities the codebase uses that Tailwind v3 doesn't ship (they're v4 names).
+      boxShadow: {
+        "2xs": "0 1px rgb(0 0 0 / 0.05)",
+        xs: "0 1px 2px 0 rgb(0 0 0 / 0.05)",
+      },
+      backdropBlur: { xs: "2px" },
+      zIndex: { 35: "35", 45: "45", 60: "60" },
+      spacing: { 0.2: "0.05rem" },
       fontFamily: {
         sans: ["var(--font-sans)", "Inter", "sans-serif"],
         mono: ["var(--font-mono)", "JetBrains Mono", "monospace"],
@@ -43,5 +53,15 @@ module.exports = {
       },
     },
   },
-  plugins: [require("tailwindcss-animate")],
+  plugins: [
+    require("tailwindcss-animate"),
+    plugin(({ addUtilities }) => {
+      addUtilities({
+        ".outline-hidden": { outline: "2px solid transparent", "outline-offset": "2px" },
+        ".scrollbar-none": { "scrollbar-width": "none", "&::-webkit-scrollbar": { display: "none" } },
+        ".scrollbar-thin": { "scrollbar-width": "thin" },
+        ".text-balance": { "text-wrap": "balance" },
+      });
+    }),
+  ],
 };
