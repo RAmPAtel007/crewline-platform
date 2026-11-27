@@ -148,7 +148,7 @@ export function GoogleSignInButton({
           type="button"
           onClick={handleCustomClick}
           disabled={isLoading}
-          className="w-full flex items-center justify-center gap-3 px-4 py-2.5 rounded-xl border border-slate-700 bg-slate-900/90 hover:bg-slate-800 text-slate-200 text-sm font-medium transition-all shadow-xs cursor-pointer group hover:border-slate-600 disabled:opacity-50"
+          className="group flex h-12 w-full cursor-pointer items-center justify-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-4 text-[15px] font-medium text-slate-200 transition-[background-color,border-color,transform] duration-200 hover:-translate-y-0.5 hover:border-white/20 hover:bg-white/[0.07] disabled:translate-y-0 disabled:opacity-50"
         >
           {isLoading ? (
             <Loader2 className="w-4 h-4 animate-spin text-slate-400" />
