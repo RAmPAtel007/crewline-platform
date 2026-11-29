@@ -1594,6 +1594,33 @@ def subagent_dispatcher_node(state: CrewlineState) -> CrewlineState:
         # Single-agent standard workflow: Delegate to coder_node
         return coder_node(state)
 
+    # With a real model, every code-writing specialist works through the coder with
+    # its own goal, so it writes only what the request needs. The fixed demo templates
+    # (motor dashboard, price fetcher, http.server...) are kept for mock/offline mode only.
+    demo_mode = settings.MOCK_LLM or not settings.GEMINI_API_KEY
+    base_attempts = state.get("attempts", 0)
+    coder_calls = 0
+
+    def run_code_agent(sa: Dict[str, Any], extra: str = "") -> Tuple[str, bool]:
+        nonlocal coder_calls
+        goal = (sa.get("goal") or state["task_description"]).strip()
+        if extra:
+            goal = f"{goal}\n\n{extra}"
+        coder_node(state, subtask=goal, allow_reset=coder_calls == 0)
+        coder_calls += 1
+        state["attempts"] = base_attempts  # one attempt per dispatcher round, not per sub-agent
+        details = (state.get("steps") or [{}])[-1].get("details", {})
+        applied = bool(details.get("patch_applied", True))
+        sa["output"] = "Applied code changes for its part of the plan." if applied else (details.get("patch_error") or "Patch failed.")
+        return state.get("current_diff") or "", applied
+
+    def asset_note() -> str:
+        assets = shared_artifacts.get("assets") or {}
+        items = assets.get("all_assets") if isinstance(assets, dict) else assets
+        paths = [a.get("local_path") or a.get("url") for a in (items or []) if isinstance(a, dict)]
+        paths = [p for p in paths if p]
+        return ("Images already downloaded by the asset specialist (use these paths):\n" + "\n".join(f"- {p}" for p in paths)) if paths else ""
+
     # Multi-Agent Collaborative Execution Loop
     for sa in subagents:
         from app.orchestrator.runner import is_task_cancelled
@@ -1644,6 +1671,10 @@ def subagent_dispatcher_node(state: CrewlineState) -> CrewlineState:
             diff_patches.append(diff)
             patch_applied = True
             shared_artifacts["written_file"] = fname
+        elif sa_role in ("data_specialist", "backend_specialist") and not demo_mode:
+            diff, ok = run_code_agent(sa)
+            diff_patches.append(diff)
+            patch_applied = patch_applied or ok
         elif sa_role == "data_specialist":
             diff, artifact = _execute_data_specialist(sa, state)
             diff_patches.append(diff)
@@ -1660,6 +1691,10 @@ def subagent_dispatcher_node(state: CrewlineState) -> CrewlineState:
             shared_artifacts["assets"] = artifact
             shared_artifacts["media_asset"] = artifact.get("primary_asset", {})
             shared_artifacts["primary_asset"] = artifact.get("primary_asset", {})
+        elif sa_role == "frontend_specialist" and not demo_mode:
+            diff, ok = run_code_agent(sa, asset_note())
+            diff_patches.append(diff)
+            patch_applied = patch_applied or ok
         elif sa_role == "frontend_specialist":
             diff = _execute_frontend_specialist(sa, state, shared_artifacts)
             diff_patches.append(diff)
@@ -1684,6 +1719,10 @@ def subagent_dispatcher_node(state: CrewlineState) -> CrewlineState:
                 shared_artifacts["scaffold"] = {"created_files": created}
                 diff_patches.append(f"# Scaffolded {len(created)} project files:\n" + "\n".join(f"# - {f}" for f in created))
                 patch_applied = ok
+        elif sa_role == "component_specialist" and not demo_mode:
+            diff, ok = run_code_agent(sa)
+            diff_patches.append(diff)
+            patch_applied = patch_applied or ok
         elif sa_role == "component_specialist":
             if "calculator" in sa["goal"].lower() or sa["id"] == "agent_calculator":
                 sa["status"] = "completed"
@@ -1714,12 +1753,11 @@ def subagent_dispatcher_node(state: CrewlineState) -> CrewlineState:
                 )
                 patch_applied = True
             else:
-                state = coder_node(state)
-                if state.get("current_diff"):
-                    diff_patches.append(state.get("current_diff"))
-                patch_applied = state.get("steps", [{}])[-1].get("details", {}).get("patch_applied", True)
+                diff, ok = run_code_agent(sa)
+                if diff:
+                    diff_patches.append(diff)
+                patch_applied = ok
                 sa["status"] = "completed"
-                sa["output"] = "Applied unified diff code patch."
 
         # Mark subagent completed
         sa["status"] = "completed"
