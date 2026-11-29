@@ -214,8 +214,8 @@ export function NodeInspectorDrawer({ node, onClose, run }: NodeInspectorDrawerP
               </p>
             </div>
 
-            {/* Incomplete / Upcoming Roadmap Banner */}
-            {!isCompleted && (
+            {/* Incomplete / Upcoming Roadmap Banner (not for steps that already failed) */}
+            {!isCompleted && !isFailed && (
               <div className="p-3.5 rounded-xl bg-blue-50/70 border border-blue-200 space-y-2">
                 <div className="flex items-center gap-2 text-blue-900 font-bold text-xs">
                   <PlayCircle className="w-4 h-4 text-blue-600" />
