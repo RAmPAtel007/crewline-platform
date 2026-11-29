@@ -753,6 +753,8 @@ def _run_task_pipeline(
                     SESSIONS_DB[sess_id]["turn_commits"][current_turn] = turn_commit_sha
                     SESSIONS_DB.save(sess_id)
 
+        _publish_report(task_id, response, final_state)
+
         # Terminal Output
         console.print()
         if final_status == "SUCCESS":
@@ -858,11 +860,14 @@ def _run_resume_approval_pipeline(
     chosen_branch: Optional[str] = None,
 ) -> TaskResponse:
     """Helper to apply approved diff, run sandbox tests, and commit."""
-    with tracker.track(task_id, convex_run_id):
+    state = STATES_DB.get(task_id, {})
+    with tracker.track(task_id, convex_run_id), track_usage(task_id, state.get("usage")) as meter:
         task_resp = _apply_approved_changes(
             task_id, repo_path, diff_patch, convex_run_id, task_desc, chosen_branch
         )
+        task_resp.usage = meter.to_dict()
     TASKS_DB.save(task_id)
+    _publish_report(task_id, task_resp, state)
     return task_resp
 
 
@@ -1043,17 +1048,7 @@ def resume_task_after_approval(
     chosen_branch: Optional[str] = None,
 ) -> TaskResponse:
     """Resumes execution after a human approves or rejects a high-risk change."""
-    # Lookup by task_id or convex_run_id
-    resolved_id = task_id
-    if resolved_id not in TASKS_DB:
-        for tid, t in TASKS_DB.items():
-            if t.convex_run_id == task_id:
-                resolved_id = tid
-                break
-    if resolved_id not in TASKS_DB:
-        raise ValueError(f"Task '{task_id}' not found in active tasks.")
-
-    task_id = resolved_id
+    task_id = _resolve_task_id(task_id)
     task_resp = TASKS_DB[task_id]
     state = STATES_DB.get(task_id, {})
     repo_path = task_resp.repo_path
@@ -1082,6 +1077,7 @@ def resume_task_after_approval(
             )
             convex_service.resolve_approval(run_id=convex_run_id, status="REJECTED")
 
+        _publish_report(task_id, task_resp, state)
         return task_resp
 
     # If approved and background execution is requested: queue it for a worker.
