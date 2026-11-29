@@ -12,6 +12,10 @@ langchain-google-genai>=2.0.0
 langgraph>=0.2.20
 langchain-core>=0.3.0
 
+# MCP (Model Context Protocol): research-agent tools and Crewline's own MCP server
+mcp>=1.9.0
+langchain-mcp-adapters>=0.1.0
+
 # Database & Caching
 convex>=0.7.0
 redis>=5.0.8
