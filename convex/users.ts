@@ -170,8 +170,62 @@ export const loginUser = mutation({
   },
 });
 
-// 3. Login or register with Google OAuth
-export const loginWithGoogle = mutation({
+// 3. Google sign-in.
+//
+// The browser sends the raw ID token ("credential") from Google Identity Services.
+// This action verifies it with Google (signature, expiry, audience = our client ID,
+// issuer, verified email) before any account is touched. The account upsert is an
+// internal mutation, so nobody can sign in by sending an arbitrary email/googleId.
+const GOOGLE_ISSUERS = new Set(["accounts.google.com", "https://accounts.google.com"]);
+
+export const signInWithGoogle = action({
+  args: { credential: v.string() },
+  handler: async (ctx, args): Promise<{ token: string; user: any }> => {
+    const clientId = process.env.GOOGLE_CLIENT_ID;
+    if (!clientId) {
+      throw new Error(
+        "Google sign-in is not configured on the server. Set GOOGLE_CLIENT_ID in the Convex deployment's environment variables."
+      );
+    }
+    if (!args.credential || args.credential.split(".").length !== 3) {
+      throw new Error("Google sign-in failed: the token is malformed.");
+    }
+
+    // Google's tokeninfo endpoint checks the signature and expiry for us.
+    const res = await fetch(
+      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(args.credential)}`
+    );
+    if (!res.ok) {
+      throw new Error("Google sign-in failed: Google rejected the token. Please try again.");
+    }
+    const info: Record<string, string> = await res.json();
+
+    if (info.aud !== clientId) {
+      throw new Error("Google sign-in failed: the token was issued for a different app.");
+    }
+    if (!GOOGLE_ISSUERS.has(info.iss)) {
+      throw new Error("Google sign-in failed: unexpected token issuer.");
+    }
+    if (Number(info.exp) * 1000 < Date.now()) {
+      throw new Error("Google sign-in failed: the token has expired. Please try again.");
+    }
+    if (info.email_verified !== "true" || !info.email || !info.sub) {
+      throw new Error("Google sign-in failed: your Google email address is not verified.");
+    }
+
+    // Same-file call: annotate the result to avoid TypeScript circularity (Convex guidelines).
+    const session: { token: string; user: any } = await ctx.runMutation(internal.users.upsertGoogleUser, {
+      email: info.email,
+      name: info.name || info.email.split("@")[0],
+      googleId: info.sub,
+      avatarUrl: info.picture,
+    });
+    return session;
+  },
+});
+
+// Internal only: called by signInWithGoogle after the token has been verified.
+export const upsertGoogleUser = internalMutation({
   args: {
     email: v.string(),
     name: v.string(),

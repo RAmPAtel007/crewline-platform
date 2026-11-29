@@ -76,16 +76,11 @@ export default function SignUpPage() {
     }
   };
 
-  const handleGoogleSuccess = async (data: {
-    email: string;
-    name: string;
-    googleId: string;
-    avatarUrl?: string;
-  }) => {
+  const handleGoogleCredential = async (credential: string) => {
     setIsSubmitting(true);
     setErrorMessage(null);
     try {
-      await loginWithGoogle(data);
+      await loginWithGoogle(credential);
       router.push("/dashboard");
     } catch (err: any) {
       setErrorMessage(err.message || "Google registration failed.");
@@ -207,7 +202,7 @@ export default function SignUpPage() {
 
       <AuthDivider />
 
-      <GoogleSignInButton text="Sign up with Google" onSuccess={handleGoogleSuccess} onError={(err) => setErrorMessage(err.message)} />
+      <GoogleSignInButton text="Sign up with Google" onCredential={handleGoogleCredential} onError={(err) => setErrorMessage(err.message)} />
     </AuthShell>
   );
 }

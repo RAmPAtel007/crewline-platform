@@ -45,16 +45,11 @@ export default function LoginPage() {
     }
   };
 
-  const handleGoogleSuccess = async (data: {
-    email: string;
-    name: string;
-    googleId: string;
-    avatarUrl?: string;
-  }) => {
+  const handleGoogleCredential = async (credential: string) => {
     setIsSubmitting(true);
     setErrorMessage(null);
     try {
-      await loginWithGoogle(data);
+      await loginWithGoogle(credential);
       router.push("/dashboard");
     } catch (err: any) {
       setErrorMessage(err.message || "Google sign-in failed.");
@@ -123,7 +118,7 @@ export default function LoginPage() {
 
       <AuthDivider />
 
-      <GoogleSignInButton text="Continue with Google" onSuccess={handleGoogleSuccess} onError={(err) => setErrorMessage(err.message)} />
+      <GoogleSignInButton text="Continue with Google" onCredential={handleGoogleCredential} onError={(err) => setErrorMessage(err.message)} />
     </AuthShell>
   );
 }

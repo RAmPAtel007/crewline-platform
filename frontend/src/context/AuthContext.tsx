@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useState, useEffect, useMemo } from "react";
-import { useQuery, useMutation } from "convex/react";
+import { useQuery, useMutation, useAction } from "convex/react";
 import { api } from "convex/_generated/api";
 
 export interface UserProfile {
@@ -19,12 +19,8 @@ interface AuthContextType {
   isLoading: boolean;
   login: (email: string, password: string) => Promise<UserProfile>;
   register: (name: string, email: string, password: string) => Promise<UserProfile>;
-  loginWithGoogle: (payload: {
-    email: string;
-    name: string;
-    googleId: string;
-    avatarUrl?: string;
-  }) => Promise<UserProfile>;
+  /** Sign in with the raw Google ID token; the server verifies it with Google. */
+  loginWithGoogle: (credential: string) => Promise<UserProfile>;
   logout: () => Promise<void>;
 }
 
@@ -85,7 +81,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Convex Mutations
   const registerMutation = useMutation(api.users.registerUser);
   const loginMutation = useMutation(api.users.loginUser);
-  const googleLoginMutation = useMutation(api.users.loginWithGoogle);
+  const googleSignInAction = useAction(api.users.signInWithGoogle);
   const logoutMutation = useMutation(api.users.logoutUser);
 
   // Sync convex user to local cache
@@ -142,14 +138,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return userProfile;
   };
 
-  // Google Login handler
-  const loginWithGoogle = async (payload: {
-    email: string;
-    name: string;
-    googleId: string;
-    avatarUrl?: string;
-  }): Promise<UserProfile> => {
-    const res = await googleLoginMutation(payload);
+  // Google Login handler: the credential is verified server-side before any account is used.
+  const loginWithGoogle = async (credential: string): Promise<UserProfile> => {
+    const res = await withCleanErrors(() => googleSignInAction({ credential }));
     const userProfile = res.user as unknown as UserProfile;
     setToken(res.token);
     setLocalUser(userProfile);
