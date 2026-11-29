@@ -1,9 +1,21 @@
 import logging
 from typing import List, Optional
 from fastapi import APIRouter, HTTPException, BackgroundTasks
+from fastapi.responses import PlainTextResponse
 
-from app.schemas.task import TaskRequest, TaskResponse, StopTaskRequest
-from app.orchestrator.runner import execute_task_sync, execute_task_async, resume_task_after_approval, stop_task_execution, TASKS_DB
+from app.schemas.task import TaskRequest, TaskResponse, StopTaskRequest, ReviseRequest
+from app.orchestrator.runner import (
+    execute_task_sync,
+    execute_task_async,
+    resume_task_after_approval,
+    request_task_revision,
+    stop_task_execution,
+    TASKS_DB,
+    STATES_DB,
+    _resolve_task_id,
+)
+from app.orchestrator.report import build_run_report
+from app.tools.input_guardrails import evaluate_input
 from app.db.convex_client import convex_service
 
 logger = logging.getLogger("crewline.api.tasks")
@@ -140,6 +152,44 @@ def reject_task(task_id: str):
     except Exception as e:
         logger.error(f"Error rejecting task {task_id}: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/{task_id}/revise", response_model=TaskResponse)
+def revise_task(task_id: str, payload: ReviseRequest):
+    """Request changes on a task waiting for review: the coder redoes the work using the
+    feedback, then the revised change pauses for review again."""
+    try:
+        return request_task_revision(task_id, payload.feedback)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except RuntimeError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except Exception as e:
+        logger.error(f"Error revising task {task_id}: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/{task_id}/report", response_class=PlainTextResponse)
+def get_task_report(task_id: str):
+    """Markdown report of the run: guardrail, plan, research, changes, review, tests, usage."""
+    try:
+        resolved = _resolve_task_id(task_id)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    task = TASKS_DB[resolved]
+    report = task.report or build_run_report(task, STATES_DB.get(resolved, {}))
+    return PlainTextResponse(report, media_type="text/markdown; charset=utf-8")
+
+
+class GuardrailCheckRequest(BaseModel):
+    task_description: str
+
+
+@router.post("/guardrail/check")
+def check_guardrail(payload: GuardrailCheckRequest):
+    """Dry-run the input guardrail on a prompt without starting a task."""
+    result = evaluate_input(payload.task_description)
+    return result.to_dict()
 
 
 @router.get("", response_model=List[TaskResponse])
