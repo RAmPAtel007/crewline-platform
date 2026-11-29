@@ -229,12 +229,17 @@ export function WorkflowCanvas({
       const stepMap = new Map<string, any>();
       turnSteps.forEach((s) => stepMap.set(s.nodeName, s));
 
+      const guardrailStep = stepMap.get("guardrail");
+      const isBlocked = guardrailStep?.status === "blocked";
       const indexerStep = stepMap.get("codebase_indexer");
       const supervisorStep = stepMap.get("supervisor") || stepMap.get("planner");
+      const researchStep = stepMap.get("researcher");
       const coderStep = stepMap.get("coder");
       const reviewerStep = stepMap.get("reviewer");
-      const approvalStep = stepMap.get("approval");
+      const approvalStep = stepMap.get("approval") || stepMap.get("approval_gate");
       const testerStep = stepMap.get("tester");
+      const reportStep = stepMap.get("report");
+      const feedbackSteps = turnSteps.filter((s) => s.nodeName === "human_feedback");
 
       // Dynamic column center position for this turn
       const turnLayout = turnLayouts[turnIdx];
@@ -287,6 +292,65 @@ export function WorkflowCanvas({
       }
 
       let activeParentNodeIds: string[] = [promptNode.id];
+
+      // -------------------------------------------------------------
+      // NODE 1b: Input Guardrail (screens the request before any agent runs)
+      // -------------------------------------------------------------
+      if (guardrailStep) {
+        const warnings = (guardrailStep.details?.checks || []).filter((c: any) => c.severity === "warning").length;
+        const guardNode: CanvasNodeData = {
+          id: `run_${r._id}_guardrail`,
+          type: "guardrail",
+          title: "Input Guardrail",
+          subtitle: isBlocked
+            ? `Blocked: ${guardrailStep.details?.reason || "request not allowed"}`
+            : warnings
+            ? `Passed with ${warnings} warning${warnings === 1 ? "" : "s"}`
+            : "Request passed all checks",
+          status: isBlocked ? "failed" : "completed",
+          iconName: isBlocked ? "ShieldX" : "ShieldCheck",
+          colorScheme: isBlocked ? "rose" : "emerald",
+          runId: r._id,
+          turnNumber,
+          rawStep: guardrailStep,
+          details: guardrailStep.details,
+          position: { x: turnCenterX, y: currentY },
+        };
+        nodeList.push(guardNode);
+        rects[guardNode.id] = { x: turnCenterX, y: currentY, width: NODE_WIDTH, height: NODE_HEIGHT };
+        activeParentNodeIds.forEach((pId) => {
+          connList.push({ fromId: pId, toId: guardNode.id, isActive: false, isCompleted: !isBlocked });
+        });
+        activeParentNodeIds = [guardNode.id];
+        lastNodeInTurn = guardNode.id;
+        currentY += 140;
+
+        if (isBlocked) {
+          const blockedNode: CanvasNodeData = {
+            id: `run_${r._id}_outcome`,
+            type: "outcome",
+            title: `Turn ${turnNumber} Blocked`,
+            subtitle: "No agent ran: rephrase the request",
+            status: "failed",
+            iconName: "Ban",
+            colorScheme: "rose",
+            runId: r._id,
+            turnNumber,
+            details: {
+              status: r.status,
+              errorMessage: r.errorMessage,
+              report: reportStep?.details?.markdown,
+              usage: reportStep?.details?.usage,
+            },
+            position: { x: turnCenterX, y: currentY },
+          };
+          nodeList.push(blockedNode);
+          rects[blockedNode.id] = { x: turnCenterX, y: currentY, width: NODE_WIDTH, height: NODE_HEIGHT };
+          connList.push({ fromId: guardNode.id, toId: blockedNode.id, isActive: false, isCompleted: false });
+          lastNodeInTurn = blockedNode.id;
+          currentY += 140;
+        }
+      }
 
       // -------------------------------------------------------------
       // NODE 2: Codebase Intelligence (ONLY spawns if indexer executed)
