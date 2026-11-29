@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { ArrowUp, Clock, FolderCode, Sparkles, Square } from "lucide-react";
+import { ArrowUp, Clock, Eye, FolderCode, Sparkles, Square } from "lucide-react";
 
 interface PersistentCommandBarProps {
   activeRepo: string;
@@ -11,6 +11,9 @@ interface PersistentCommandBarProps {
   turnCount: number;
   onSubmitPrompt: (prompt: string) => Promise<void>;
   onStop?: () => void;
+  /** Review mode: every generated change pauses for human approval before it is applied. */
+  reviewMode?: boolean;
+  onToggleReviewMode?: () => void;
 }
 
 const QUICK_ACTIONS = [
@@ -28,6 +31,8 @@ export function PersistentCommandBar({
   turnCount,
   onSubmitPrompt,
   onStop,
+  reviewMode = false,
+  onToggleReviewMode,
 }: PersistentCommandBarProps) {
   const [prompt, setPrompt] = useState("");
   const [isEditingRepo, setIsEditingRepo] = useState(false);
@@ -144,7 +149,36 @@ export function PersistentCommandBar({
                     <Clock className="h-3 w-3" /> <span className="hidden sm:inline">Approval needed</span>
                   </span>
                 )}
-                <span className="hidden text-[11px] text-slate-400 lg:inline">
+                {onToggleReviewMode && (
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={reviewMode}
+                    onClick={onToggleReviewMode}
+                    title={
+                      reviewMode
+                        ? "Review mode on: every change waits for your approval before it is applied"
+                        : "Review mode off: only risky changes wait for approval"
+                    }
+                    className={`inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-semibold transition-colors ${
+                      reviewMode
+                        ? "border-indigo-300 bg-indigo-50 text-indigo-700"
+                        : "border-slate-200 bg-white text-slate-500 hover:border-slate-300 hover:text-slate-700"
+                    }`}
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Review</span>
+                    <span
+                      className={`relative h-3.5 w-6 rounded-full transition-colors ${reviewMode ? "bg-indigo-500" : "bg-slate-300"}`}
+                      aria-hidden
+                    >
+                      <span
+                        className={`absolute top-0.5 h-2.5 w-2.5 rounded-full bg-white shadow transition-all ${reviewMode ? "left-3" : "left-0.5"}`}
+                      />
+                    </span>
+                  </button>
+                )}
+                <span className="hidden text-[11px] text-slate-400 xl:inline">
                   <kbd className="rounded border border-slate-200 bg-slate-50 px-1 font-sans">Enter</kbd> to send
                 </span>
 

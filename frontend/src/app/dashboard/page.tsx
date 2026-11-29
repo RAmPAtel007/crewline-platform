@@ -31,7 +31,26 @@ export default function DashboardPage() {
   const [selectedNodeData, setSelectedNodeData] = useState<any>(null);
   const [isHistoryDrawerOpen, setIsHistoryDrawerOpen] = useState<boolean>(false);
   const [isCodebaseExplorerOpen, setIsCodebaseExplorerOpen] = useState<boolean>(false);
+  const [isMcpToolsOpen, setIsMcpToolsOpen] = useState<boolean>(false);
+  // Review mode: every generated change waits for approval before it is applied (remembered per browser).
+  const [reviewMode, setReviewMode] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+
+  useEffect(() => {
+    try {
+      setReviewMode(localStorage.getItem("crewline_review_mode") === "1");
+    } catch {}
+  }, []);
+
+  const toggleReviewMode = useCallback(() => {
+    setReviewMode((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("crewline_review_mode", next ? "1" : "0");
+      } catch {}
+      return next;
+    });
+  }, []);
   const [localProjects, setLocalProjects] = useState<ProjectItem[]>([]);
 
   // Convex Mutations & Queries for Projects & Runs
@@ -312,6 +331,7 @@ export default function DashboardPage() {
           background: true,
           session_id: sessionId,
           user_id: user?._id,
+          require_approval: reviewMode,
         }),
       });
 
@@ -628,6 +648,8 @@ export default function DashboardPage() {
           turnCount={turnCount}
           onSubmitPrompt={handlePromptSubmit}
           onStop={handleStopTask}
+          reviewMode={reviewMode}
+          onToggleReviewMode={toggleReviewMode}
         />
 
         {/* 4. Slide-Over Node Inspector Drawer */}
