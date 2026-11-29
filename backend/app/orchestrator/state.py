@@ -35,3 +35,15 @@ class CrewlineState(TypedDict):
     requires_testing: Optional[bool]
     requires_review: Optional[bool]
     task_streams: Optional[List[Dict[str, Any]]]
+    # Input guardrail verdict (see app.agents.guardrail)
+    guardrail: Optional[Dict[str, Any]]
+    # Human-in-the-loop review
+    require_approval: Optional[bool]          # pause for review before applying any change
+    human_feedback: Optional[str]             # latest "request changes" feedback
+    feedback_history: Optional[List[Dict[str, Any]]]
+    revision_count: Optional[int]
+    # MCP research agent output
+    research: Optional[Dict[str, Any]]
+    research_notes: Optional[str]
+    # LLM usage (calls/tokens) carried across resumes and revisions
+    usage: Optional[Dict[str, Any]]
