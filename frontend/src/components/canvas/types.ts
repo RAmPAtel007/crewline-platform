@@ -2,7 +2,7 @@ export type NodeStatus = "idle" | "running" | "completed" | "waiting_approval" |
 
 export interface CanvasNodeData {
   id: string;
-  type: "prompt" | "indexer" | "supervisor" | "subagent" | "coder" | "reviewer" | "approval" | "tester" | "outcome" | "convergence";
+  type: "prompt" | "guardrail" | "indexer" | "supervisor" | "research" | "subagent" | "coder" | "reviewer" | "approval" | "tester" | "outcome" | "convergence";
   title: string;
   subtitle: string;
   status: NodeStatus;
@@ -23,6 +23,8 @@ export interface CanvasNodeData {
     testsPassed?: boolean;
     score?: number;
     riskReason?: string;
+    toolCalls?: number;
+    revision?: number;
   };
   details?: any;
   position?: { x: number; y: number };

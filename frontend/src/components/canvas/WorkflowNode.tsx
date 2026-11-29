@@ -20,6 +20,9 @@ import {
   Layers,
   MessageSquareCode,
   GitMerge,
+  ShieldX,
+  Globe,
+  Ban,
 } from "lucide-react";
 
 interface WorkflowNodeProps {
@@ -45,6 +48,9 @@ const ICON_MAP: Record<string, React.ElementType> = {
   Layers,
   MessageSquareCode,
   GitMerge,
+  ShieldX,
+  Globe,
+  Ban,
 };
 
 const COLOR_MAP = {
@@ -247,6 +253,9 @@ export function WorkflowNode({ node, isSelected, onSelect, style }: WorkflowNode
               <span className="text-amber-700 truncate max-w-[190px] block">
                 {node.metrics.riskReason}
               </span>
+            )}
+            {node.metrics?.toolCalls !== undefined && (
+              <span className="text-sky-700 font-semibold">{node.metrics.toolCalls} MCP tool call{node.metrics.toolCalls === 1 ? "" : "s"}</span>
             )}
             {!node.metrics && !node.subagentRole && (
               <span className="text-slate-400">Click to view inspector</span>
