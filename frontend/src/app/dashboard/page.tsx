@@ -12,6 +12,7 @@ import { WorkspaceHeader } from "@/components/canvas/WorkspaceHeader";
 import { PersistentCommandBar } from "@/components/canvas/PersistentCommandBar";
 import { NodeInspectorDrawer } from "@/components/canvas/NodeInspectorDrawer";
 import { CodebaseExplorerDrawer } from "@/components/canvas/CodebaseExplorerDrawer";
+import { McpToolsDrawer } from "@/components/canvas/McpToolsDrawer";
 import { ProjectSidebar, type ProjectItem } from "@/components/canvas/ProjectSidebar";
 import { NewProjectModal } from "@/components/canvas/NewProjectModal";
 import { useAuth } from "@/context/AuthContext";
@@ -559,6 +560,7 @@ export default function DashboardPage() {
           onOpenHistory={() => setIsHistoryDrawerOpen(true)}
           onNewSession={handleNewSession}
           onOpenCodebaseExplorer={() => setIsCodebaseExplorerOpen(true)}
+          onOpenMcpTools={() => setIsMcpToolsOpen(true)}
           onStop={handleStopTask}
         />
 
@@ -706,6 +708,9 @@ export default function DashboardPage() {
           onClose={() => setIsCodebaseExplorerOpen(false)}
           activeRepo={activeRepo}
         />
+
+        {/* 7. MCP servers and tools available to the research agent */}
+        <McpToolsDrawer isOpen={isMcpToolsOpen} onClose={() => setIsMcpToolsOpen(false)} />
       </div>
 
       {/* 7. New Project Modal Dialog */}

@@ -12,6 +12,7 @@ import {
   LogOut,
   MoreHorizontal,
   PanelLeft,
+  Plug,
   Plus,
   RotateCcw,
   Square,
@@ -35,6 +36,7 @@ interface WorkspaceHeaderProps {
   onOpenHistory: () => void;
   onNewSession: () => void;
   onOpenCodebaseExplorer: () => void;
+  onOpenMcpTools?: () => void;
   onStop?: () => void;
 }
 
@@ -137,6 +139,7 @@ export function WorkspaceHeader({
   onOpenHistory,
   onNewSession,
   onOpenCodebaseExplorer,
+  onOpenMcpTools,
   onStop,
 }: WorkspaceHeaderProps) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -251,6 +254,12 @@ export function WorkspaceHeader({
               <FolderTree className="h-4 w-4 text-indigo-500" />
               <span className={label}>Codebase</span>
             </IconButton>
+            {onOpenMcpTools && (
+              <IconButton onClick={onOpenMcpTools} title="MCP tools for the research agent">
+                <Plug className="h-4 w-4 text-sky-500" />
+                <span className="hidden 2xl:inline">Tools</span>
+              </IconButton>
+            )}
             <IconButton onClick={onOpenHistory} title="Turn history">
               <History className="h-4 w-4 text-slate-500" />
               <span className={label}>Turns</span>
@@ -317,6 +326,7 @@ export function WorkspaceHeader({
             {menuOpen && (
               <div className="absolute right-0 top-11 w-60 origin-top-right rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl shadow-slate-900/10 animate-in fade-in zoom-in-95 slide-in-from-top-1 duration-150">
                 {menuItem("Codebase", <FolderTree className="h-4 w-4" />, onOpenCodebaseExplorer)}
+                {onOpenMcpTools && menuItem("MCP tools", <Plug className="h-4 w-4" />, onOpenMcpTools)}
                 {menuItem(
                   "Turn history",
                   <History className="h-4 w-4" />,
