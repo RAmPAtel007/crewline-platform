@@ -1,5 +1,18 @@
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { action, internalMutation, mutation, query } from "./_generated/server";
+import { internal } from "./_generated/api";
+
+// Convex exposes deployment environment variables on process.env; this repo's
+// convex/tsconfig.json has no Node types, so declare just what we use.
+declare const process: { env: Record<string, string | undefined> };
+
+// Constant-time comparison so response timing doesn't leak how much of a hash matched.
+function timingSafeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
 
 // Secure PBKDF2 Password Hashing with 100,000 iterations & SHA-256
 async function hashPassword(password: string, salt: string): Promise<string> {
@@ -126,7 +139,7 @@ export const loginUser = mutation({
 
     // Verify hash
     const computedHash = await hashPassword(args.password, user.salt);
-    if (computedHash !== user.passwordHash) {
+    if (!timingSafeEqual(computedHash, user.passwordHash)) {
       throw new Error("Invalid email or password.");
     }
 
