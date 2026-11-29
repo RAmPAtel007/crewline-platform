@@ -29,6 +29,8 @@ export interface ProjectItem {
   createdAt: string;
   updatedAt: string;
   turnCount?: number;
+  /** A chat with runs that was never saved as a project; saved on its next prompt. */
+  unsaved?: boolean;
 }
 
 interface ProjectSidebarProps {
@@ -194,6 +196,14 @@ export function ProjectSidebar({
                         <span className="text-xs font-semibold truncate block">
                           {proj.name}
                         </span>
+                        {proj.unsaved && (
+                          <span
+                            className="shrink-0 rounded border border-amber-400/30 bg-amber-400/10 px-1 text-[9px] font-semibold uppercase tracking-wide text-amber-300"
+                            title="Chat not saved as a project yet. Sending a prompt here saves it."
+                          >
+                            Chat
+                          </span>
+                        )}
                         {isActive && (
                           <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 shrink-0" />
                         )}
@@ -215,8 +225,8 @@ export function ProjectSidebar({
                     </div>
                   </div>
 
-                  {/* Actions: Delete Button */}
-                  <button
+                  {/* Actions: Delete Button (unsaved chats have no project to delete) */}
+                  {!proj.unsaved && <button
                     onClick={(e) => handleDelete(e, proj)}
                     disabled={deletingId === proj.sessionId}
                     title="Delete Project"
@@ -224,7 +234,7 @@ export function ProjectSidebar({
                     className="ml-1 shrink-0 cursor-pointer rounded-md p-1.5 text-slate-500 opacity-100 transition-all hover:bg-rose-500/20 hover:text-rose-400 focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  </button>}
                 </div>
               );
             })
