@@ -37,6 +37,8 @@ from app.db.convex_client import convex_service
 from app.config import settings
 from app.orchestrator.store import PersistentDict, CancellationSet, get_store, json_default
 from app.orchestrator.liveness import tracker
+from app.orchestrator.report import build_run_report
+from app.tools.llm_usage import track_usage
 
 logger = logging.getLogger("crewline.runner")
 console = Console(force_terminal=False)
@@ -85,7 +87,41 @@ SESSIONS_DB: PersistentDict = PersistentDict("session", _encode_json, _decode_se
 CANCELLED_TASKS = CancellationSet()
 _SESSION_LOCK = threading.RLock()
 
-TERMINAL_TASK_STATUSES = ("SUCCESS", "FAILED", "ROLLED_BACK", "CANCELLED")
+TERMINAL_TASK_STATUSES = ("SUCCESS", "FAILED", "ROLLED_BACK", "CANCELLED", "BLOCKED")
+
+
+def convex_status(status: str) -> str:
+    """Convex's run schema has no BLOCKED status: a guardrail block is stored as FAILED."""
+    return "FAILED" if status == "BLOCKED" else status
+
+
+def _resolve_task_id(task_id: str) -> str:
+    """Accept either a Crewline task id or the run's Convex id."""
+    if task_id in TASKS_DB:
+        return task_id
+    for tid, t in TASKS_DB.items():
+        if t.convex_run_id == task_id:
+            return tid
+    raise ValueError(f"Task '{task_id}' not found in active tasks.")
+
+
+def _publish_report(task_id: str, task: TaskResponse, state: Optional[Dict[str, Any]]) -> None:
+    """Build the markdown run report, store it on the task and, when final, in Convex."""
+    try:
+        task.report = build_run_report(task, state or {})
+    except Exception as e:  # a report must never break a run
+        logger.warning(f"Could not build report for {task_id}: {e}")
+        return
+    TASKS_DB[task_id] = task
+    if task.convex_run_id and task.status in TERMINAL_TASK_STATUSES:
+        convex_service.add_step(
+            run_id=task.convex_run_id,
+            step_number=len(task.steps) + 1,
+            node_name="report",
+            status="completed",
+            details={"markdown": task.report, "usage": task.usage, "status": task.status},
+            timestamp=datetime.now(timezone.utc).isoformat(),
+        )
 
 
 def is_task_cancelled(
@@ -364,6 +400,14 @@ def init_task_run(
         "task_archetype": None,
         "requires_testing": True,
         "requires_review": True,
+        "guardrail": None,
+        "require_approval": bool(getattr(request, "require_approval", False)),
+        "human_feedback": None,
+        "feedback_history": [],
+        "revision_count": 0,
+        "research": None,
+        "research_notes": None,
+        "usage": None,
     }
 
     initial_response = TaskResponse(
@@ -384,6 +428,7 @@ def init_task_run(
         created_at=start_time,
         completed_at=None,
         error_message=None,
+        require_approval=bool(getattr(request, "require_approval", False)),
     )
 
     TASKS_DB[task_id] = initial_response
@@ -538,11 +583,15 @@ def _run_task_pipeline(
     request: TaskRequest,
     initial_state: CrewlineState,
     start_time: str,
+    entry: str = "guardrail",
 ) -> TaskResponse:
+    is_revision = entry != "guardrail"
     try:
-        # Build & Invoke LangGraph Engine
-        engine = build_crewline_graph()
-        final_state = engine.invoke(initial_state)
+        # Build & Invoke LangGraph Engine, metering every LLM call against this task
+        engine = build_crewline_graph(entry)
+        with track_usage(task_id, initial_state.get("usage")) as meter:
+            final_state = engine.invoke(initial_state)
+            final_state["usage"] = meter.to_dict()
 
         # Cache state for resume/approval
         STATES_DB[task_id] = final_state
@@ -565,6 +614,8 @@ def _run_task_pipeline(
                 subprocess.run(["git", "clean", "-fd"], cwd=str(Path(request.repo_path_or_url).resolve()), capture_output=True)
             except Exception:
                 pass
+        elif final_state.get("status") == "BLOCKED":
+            final_status = "BLOCKED"
         elif final_state.get("status") == "WAITING_APPROVAL":
             final_status = "WAITING_APPROVAL"
         elif final_state.get("patch_error"):
@@ -620,34 +671,49 @@ def _run_task_pipeline(
             error_message=final_state.get("error_message"),
             subagents=final_state.get("subagents"),
             task_streams=final_state.get("task_streams"),
+            guardrail=final_state.get("guardrail"),
+            require_approval=bool(final_state.get("require_approval")),
+            revision_count=int(final_state.get("revision_count") or 0),
+            feedback_history=list(final_state.get("feedback_history") or []),
+            research=final_state.get("research"),
+            usage=final_state.get("usage"),
         )
 
         TASKS_DB[task_id] = response
 
-        # Record turn in persistent session database
+        # Record turn in persistent session database (a revision updates its turn in place)
         sess_id = initial_state.get("session_id")
+        turn_no = initial_state.get("session_turn", 1)
         with _SESSION_LOCK:
             if sess_id and sess_id in SESSIONS_DB:
-                SESSIONS_DB[sess_id]["conversation_history"].append({
-                    "turn": initial_state.get("session_turn", 1),
+                history = SESSIONS_DB[sess_id]["conversation_history"]
+                entry_record = {
+                    "turn": turn_no,
                     "prompt": request.task_description,
                     "status": final_status,
                     "diff_summary": (applied_patch[:300] if applied_patch else "No patch"),
-                })
-                if applied_patch:
-                    SESSIONS_DB[sess_id]["applied_patches"].append(applied_patch)
+                }
+                existing = next((h for h in history if h.get("turn") == turn_no), None) if is_revision else None
+                if existing is not None:
+                    existing.update(entry_record)
+                else:
+                    history.append(entry_record)
+                    if applied_patch:
+                        SESSIONS_DB[sess_id]["applied_patches"].append(applied_patch)
                 SESSIONS_DB.save(sess_id)
 
         # Sync Final Outcome to Convex
         convex_run_id = initial_state.get("convex_run_id")
+        usage = final_state.get("usage") or {}
         if convex_run_id:
             convex_service.update_run_status(
                 run_id=convex_run_id,
-                status=final_status,
+                status=convex_status(final_status),
                 attempts=final_state.get("attempts", 0),
                 applied_patch=applied_patch,
                 test_output=final_state.get("test_output"),
                 error_message=final_state.get("error_message"),
+                total_tokens=usage.get("total_tokens") or None,
                 task_streams=final_state.get("task_streams"),
                 completed_at=completed_time if final_status != "WAITING_APPROVAL" else None,
             )
