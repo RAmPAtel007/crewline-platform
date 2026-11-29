@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { ShieldAlert, CheckCircle2, XCircle, Loader2, AlertTriangle, GitBranch, Trash2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ShieldAlert, CheckCircle2, XCircle, Loader2, AlertTriangle, GitBranch, Trash2, MessageSquareText, Send } from "lucide-react";
 import type { RunItem } from "./RunList";
 
 interface ApprovalBannerProps {
@@ -9,10 +9,18 @@ interface ApprovalBannerProps {
 }
 
 export function ApprovalBanner({ run }: ApprovalBannerProps) {
-  const [loadingAction, setLoadingAction] = useState<"approve" | "reject" | null>(null);
+  const [loadingAction, setLoadingAction] = useState<"approve" | "reject" | "revise" | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [branchChoice, setBranchChoice] = useState<"main" | "custom">("main");
   const [customBranch, setCustomBranch] = useState("feature/crewline-patch");
+  const [showFeedback, setShowFeedback] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  const [revisionSent, setRevisionSent] = useState(false);
+
+  // A new gate message means the revised change is back for review: show the buttons again.
+  useEffect(() => {
+    setRevisionSent(false);
+  }, [run.errorMessage]);
 
   if (run.status !== "WAITING_APPROVAL") {
     return null;
@@ -64,6 +72,36 @@ export function ApprovalBanner({ run }: ApprovalBannerProps) {
     } catch (err: any) {
       console.error(`Approval error:`, err);
       setActionError(err.message || `An error occurred while attempting to ${action} task.`);
+    } finally {
+      setLoadingAction(null);
+    }
+  };
+
+  // Human-in-the-loop revision: send the change back to the coder with feedback.
+  const handleRequestChanges = async () => {
+    const clean = feedback.trim();
+    if (clean.length < 3) {
+      setActionError("Describe what should change (at least a few words).");
+      return;
+    }
+    setLoadingAction("revise");
+    setActionError(null);
+    const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || "http://127.0.0.1:8000";
+    try {
+      const response = await fetch(`${backendUrl}/api/tasks/${run._id}/revise`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ feedback: clean }),
+      });
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.detail || "Could not send the change request");
+      }
+      setRevisionSent(true);
+      setFeedback("");
+      setShowFeedback(false);
+    } catch (err: any) {
+      setActionError(err.message || "Could not send the change request.");
     } finally {
       setLoadingAction(null);
     }
@@ -187,8 +225,67 @@ export function ApprovalBanner({ run }: ApprovalBannerProps) {
           </div>
         )}
 
-        {/* Action Buttons Row */}
-        <div className={`pt-2.5 border-t ${colorConfig.borderDivider} flex items-center justify-end gap-2.5 flex-wrap`}>
+        {/* Request changes: feedback goes back to the coder, the revision pauses here again */}
+        {!isPushApproval && showFeedback && (
+          <div className={`pt-3 border-t ${colorConfig.borderDivider} flex flex-col gap-2`}>
+            <label htmlFor={`feedback-${run._id}`} className="text-slate-700 font-semibold text-[11px] flex items-center gap-1.5">
+              <MessageSquareText className="w-3.5 h-3.5 text-indigo-600" />
+              What should the coder change?
+            </label>
+            <textarea
+              id={`feedback-${run._id}`}
+              rows={3}
+              value={feedback}
+              onChange={(e) => setFeedback(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) handleRequestChanges();
+              }}
+              maxLength={4000}
+              autoFocus
+              placeholder="e.g. Keep the old function name and add a test for negative numbers."
+              className="w-full resize-none rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-base text-slate-800 shadow-2xs placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-indigo-500 sm:text-xs"
+            />
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowFeedback(false)}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:bg-white/80 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleRequestChanges}
+                disabled={loadingAction !== null || feedback.trim().length < 3}
+                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm transition cursor-pointer disabled:opacity-50"
+              >
+                {loadingAction === "revise" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                Send to coder
+              </button>
+            </div>
+          </div>
+        )}
+
+        {revisionSent && (
+          <div className="flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-medium text-indigo-800">
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            Change request sent. The coder is revising; the new version will pause here for review.
+          </div>
+        )}
+
+        {/* Action Buttons Row (hidden while a requested revision is in progress) */}
+        <div className={`pt-2.5 border-t ${colorConfig.borderDivider} flex items-center justify-end gap-2.5 flex-wrap ${revisionSent ? "hidden" : ""}`}>
+          {!isPushApproval && !showFeedback && !revisionSent && (
+            <button
+              type="button"
+              onClick={() => setShowFeedback(true)}
+              disabled={loadingAction !== null}
+              className="mr-auto flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-indigo-200 bg-white hover:bg-indigo-50 text-indigo-700 text-xs font-semibold shadow-2xs transition cursor-pointer disabled:opacity-50"
+            >
+              <MessageSquareText className="w-3.5 h-3.5" />
+              Request changes
+            </button>
+          )}
           <button
             onClick={() => handleResolve("reject")}
             disabled={loadingAction !== null}
