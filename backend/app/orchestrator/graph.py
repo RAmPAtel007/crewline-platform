@@ -9,6 +9,7 @@ from app.agents.subagent_dispatcher import subagent_dispatcher_node
 from app.agents.reviewer import reviewer_node
 from app.agents.approval import approval_node
 from app.agents.tester import tester_node
+from app.agents.guardrail import guardrail_node, route_after_guardrail
 from app.tools.git_tools import rollback_repo
 from app.db.convex_client import convex_service
 
@@ -100,11 +101,17 @@ def route_approval_outcome(state: CrewlineState) -> str:
     return "proceed_to_tester"
 
 
-def build_crewline_graph() -> StateGraph:
-    """Constructs and compiles the Crewline LangGraph state machine."""
+def build_crewline_graph(entry: str = "guardrail") -> StateGraph:
+    """Constructs and compiles the Crewline LangGraph state machine.
+
+    entry="guardrail" runs the full pipeline. entry="coder" re-enters at the
+    coder with the saved state, which is how a human "request changes" revision
+    reruns the work without re-planning.
+    """
     workflow = StateGraph(CrewlineState)
 
     # Register Nodes
+    workflow.add_node("guardrail", guardrail_node)
     workflow.add_node("planner", planner_node)
     workflow.add_node("coder", subagent_dispatcher_node)
     workflow.add_node("reviewer", reviewer_node)
@@ -112,8 +119,14 @@ def build_crewline_graph() -> StateGraph:
     workflow.add_node("tester", tester_node)
     workflow.add_node("rollback", rollback_node)
 
-    # Entry point
-    workflow.set_entry_point("planner")
+    workflow.set_entry_point(entry)
+
+    # Input guardrail: blocked requests end before any agent runs
+    workflow.add_conditional_edges(
+        "guardrail",
+        route_after_guardrail,
+        {"allowed": "planner", "blocked": END},
+    )
 
     # Sequential edges with dynamic routing
     workflow.add_edge("planner", "coder")
