@@ -934,9 +934,13 @@ def _apply_approved_changes(
                 logger.warning(f"Could not write {w_fname}: {we}")
 
     # Step 3: If task includes project scaffolding (or was staged pending wipe), scaffold onto clean workspace
-    is_scaffold_task = any(k in task_desc.lower() for k in [
-        "npm create", "create react", "vite app", "create app", "scaffold", "new react", "next app", "next.js", "fastapi app", "bootstrap", "create a base"
-    ]) or state.get("subagent_artifacts", {}).get("pending_scaffold") or "scaffold" in state.get("subagent_artifacts", {})
+    from app.tools.project_scaffolder import wants_new_project_scaffold
+    staged = state.get("subagent_artifacts", {}) or {}
+    # Only a scaffold that was explicitly requested and still staged is applied here
+    # (one that already ran during the pipeline must not be written twice).
+    is_scaffold_task = bool(staged.get("pending_scaffold")) or (
+        wants_new_project_scaffold(task_desc) and not (staged.get("scaffold") or {}).get("created_files")
+    )
 
     if apply_success and is_scaffold_task:
         from app.tools.project_scaffolder import scaffold_project

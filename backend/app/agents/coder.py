@@ -207,9 +207,8 @@ def coder_node(state: CrewlineState) -> CrewlineState:
             logger.error(f"Gemini LLM invocation failed: {e}")
             patch_error = f"LLM error: {str(e)}"
 
-    is_scaffold = any(k in task_desc.lower() for k in [
-        "npm create", "create react", "vite app", "create app", "scaffold", "new react", "next app", "next.js", "fastapi app", "bootstrap", "create a base"
-    ])
+    from app.tools.project_scaffolder import wants_new_project_scaffold
+    is_scaffold = wants_new_project_scaffold(task_desc)
     is_destructive_wipe = is_delete_all_request(task_desc) or is_delete_folder_request(task_desc)
 
     is_composite_wipe = is_composite_wipe_and_create(task_desc)

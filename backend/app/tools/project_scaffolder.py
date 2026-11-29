@@ -8,6 +8,26 @@ from typing import Dict, Any, List, Tuple, Optional
 
 logger = logging.getLogger("crewline.scaffolder")
 
+# A framework project scaffold writes 3-8 template files, so only run it when the
+# user clearly asks for a new project. Words like "bootstrap" (CSS) or "react app"
+# ("fix my react app") on their own must not trigger it.
+_EXPLICIT_SCAFFOLD = re.compile(
+    r"\b(scaffold\w*|boilerplate|starter template|npm create|npx create|create-react-app|create-next-app|create vite)\b",
+    re.I,
+)
+_NEW_FRAMEWORK_PROJECT = re.compile(
+    r"\b(new|create|start|set\s?up|init(?:ialize)?|bootstrap|generate|make)\b[^.\n]{0,30}?"
+    r"\b(react|vite|next(?:\.js|js)?|fastapi|vue(?:\.js)?|express|node)\b[^.\n]{0,25}?"
+    r"\b(app|application|project|template|starter|base)\b",
+    re.I,
+)
+
+
+def wants_new_project_scaffold(task_desc: str) -> bool:
+    """True only when the request explicitly asks for a new framework project."""
+    text = task_desc or ""
+    return bool(_EXPLICIT_SCAFFOLD.search(text) or _NEW_FRAMEWORK_PROJECT.search(text))
+
 
 def detect_framework_target(task_desc: str) -> str:
     """Detects the target project framework or template from task description."""

@@ -547,14 +547,8 @@ def detect_heuristic_archetype(task_desc: str) -> Tuple[str, bool, bool, bool, s
         )
 
     # 4. Scaffolding / Project Initialization (React, Vite, Next, FastAPI, boilerplate, etc.)
-    is_scaffold = any(
-        k in t for k in [
-            "npm create", "create-react-app", "create react", "vite", "scaffold",
-            "bootstrap project", "init project", "initialize project", "new project",
-            "boilerplate", "setup react", "setup vite", "setup fastapi", "starter template",
-            "react base", "base of react", "react app", "fastapi app"
-        ]
-    )
+    from app.tools.project_scaffolder import wants_new_project_scaffold
+    is_scaffold = wants_new_project_scaffold(task_desc)
     if is_scaffold:
         return (
             "scaffold_project",
