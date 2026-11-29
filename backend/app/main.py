@@ -62,6 +62,20 @@ app.include_router(mcp_router)
 @app.get("/health", tags=["System"])
 def health_check():
     """System health check and runtime configuration status."""
+    features = [
+        "supervisor_agent",
+        "durable_job_queue",
+        "human_in_the_loop",
+        "hitl_request_changes",
+        "run_reports",
+        "llm_usage_tracking",
+    ]
+    if settings.GUARDRAIL_ENABLED:
+        features.append("input_guardrail")
+    if settings.MCP_ENABLED:
+        features.append("mcp_research_agent")
+    if settings.MAX_LLM_CALLS_PER_TASK:
+        features.append("llm_call_budget")
     return {
         "status": "online",
         "app": settings.APP_NAME,
@@ -69,6 +83,8 @@ def health_check():
         "default_model": settings.DEFAULT_MODEL,
         "convex_configured": convex_service.is_configured(),
         "mock_llm": settings.MOCK_LLM or not bool(settings.GEMINI_API_KEY),
+        "features": features,
+        "mcp": get_mcp_registry().summary(),
         "workers": get_worker_pool().status(),
         "queue": get_store().job_stats(),
         "state_db": get_store().path,
