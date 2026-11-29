@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from app.orchestrator.state import CrewlineState
 from app.tools.approval_evaluator import evaluate_patch_risk
 from app.db.convex_client import convex_service
+from app.config import settings
 
 logger = logging.getLogger("crewline.approval")
 
@@ -40,6 +41,18 @@ def approval_node(state: CrewlineState) -> CrewlineState:
         needs_approval = True
         reason = "Ready to push verified code to remote repository. Choose whether to push to 'main' branch or specify a custom branch name."
 
+    # Review mode: the user asked to see every change, or a revision they requested is ready.
+    risk_level = "HIGH"
+    revision = int(state.get("revision_count") or 0)
+    if not needs_approval and state.get("require_approval") and current_diff.strip():
+        needs_approval = True
+        risk_level = "REVIEW"
+        reason = (
+            f"Revision {revision} is ready for review. Approve to apply and test it, or request more changes."
+            if revision
+            else "Review requested: approve to apply and test this change, or request changes."
+        )
+
     if needs_approval:
         logger.warning(f"Task {state['task_id']} requires human approval: {reason}")
         state["status"] = "WAITING_APPROVAL"
@@ -54,9 +67,12 @@ def approval_node(state: CrewlineState) -> CrewlineState:
             "node": "approval_gate",
             "status": "waiting",
             "details": {
-                "risk_level": "HIGH",
+                "risk_level": risk_level,
                 "reason": reason,
                 "diff_preview": current_diff[:300],
+                "revision": revision,
+                "feedback_history": state.get("feedback_history") or [],
+                "can_request_changes": revision < settings.MAX_REVISIONS,
             },
             "timestamp": timestamp,
         }
@@ -74,7 +90,7 @@ def approval_node(state: CrewlineState) -> CrewlineState:
             convex_service.create_approval(
                 run_id=convex_run_id,
                 reason=reason,
-                risk_level="HIGH",
+                risk_level=risk_level,
             )
             convex_service.add_step(
                 run_id=convex_run_id,
