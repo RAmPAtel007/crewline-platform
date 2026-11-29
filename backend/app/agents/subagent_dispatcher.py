@@ -538,8 +538,8 @@ if __name__ == "__main__":
     except Exception as e:
         logger.error(f"Error writing price_fetcher.py: {e}")
 
-    # Stage file content
-    shared_artifacts.setdefault("files", {})["price_fetcher.py"] = code_content
+    # Stage file content (shared_artifacts is not in scope here: it lives on the state)
+    state.setdefault("subagent_artifacts", {}).setdefault("files", {})["price_fetcher.py"] = code_content
 
     lines = code_content.splitlines()
     diff_patch = (
