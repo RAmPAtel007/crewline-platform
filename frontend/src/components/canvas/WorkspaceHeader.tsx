@@ -271,9 +271,9 @@ export function WorkspaceHeader({
                 <span className={label}>New project</span>
               </IconButton>
             )}
-            <IconButton onClick={onNewSession} title="Start a fresh session in this project">
+            <IconButton onClick={onNewSession} title="Start a new chat (saved as its own project when you send the first prompt)">
               <RotateCcw className="h-4 w-4 text-slate-500" />
-              <span className="hidden 2xl:inline">New turn</span>
+              <span className="hidden 2xl:inline">New chat</span>
             </IconButton>
 
             {user ? (
@@ -334,7 +334,7 @@ export function WorkspaceHeader({
                   <span className="rounded-full bg-slate-100 px-1.5 text-[11px] font-bold text-slate-600">{totalRuns}</span>
                 )}
                 {onOpenNewProject && menuItem("New project", <Plus className="h-4 w-4" />, onOpenNewProject)}
-                {menuItem("New turn", <RotateCcw className="h-4 w-4" />, onNewSession)}
+                {menuItem("New chat", <RotateCcw className="h-4 w-4" />, onNewSession)}
                 <div className="my-1 h-px bg-slate-100" />
                 {user ? (
                   <>

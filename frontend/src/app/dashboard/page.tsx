@@ -18,12 +18,27 @@ import { NewProjectModal } from "@/components/canvas/NewProjectModal";
 import { useAuth } from "@/context/AuthContext";
 import { X, History, Sparkles, FolderCode, Loader2, Plus, ArrowRight } from "lucide-react";
 
+/** Short project title from the first prompt of a chat, e.g. "Add An Html Page With A". */
+function projectNameFromPrompt(prompt: string, repoPath: string): string {
+  const words = prompt.replace(/[^\p{L}\p{N}\s.-]/gu, " ").split(/\s+/).filter(Boolean).slice(0, 6);
+  if (words.length) {
+    const title = words.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+    return title.length > 42 ? `${title.slice(0, 41)}…` : title;
+  }
+  const folder = repoPath.split(/[\\/]/).filter(Boolean).pop();
+  return folder || "Untitled chat";
+}
+
 export default function DashboardPage() {
   const { user, logout } = useAuth();
 
   const [activeRepo, setActiveRepo] = useState<string>("toy_repos/math_calculator");
   const [sessionId, setSessionId] = useState<string>("sess-default");
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
+  // True while this tab works in a chat that is not (yet) a saved project: a "New chat",
+  // an unsaved chat picked from the sidebar, or a tab that already holds its own chat.
+  // While false, the active project's own session is always the one shown.
+  const [isDraftChat, setIsDraftChat] = useState<boolean>(false);
   // Closed by default so phones don't open on a full-screen sidebar; opened on desktop below.
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
   const [isNewProjectModalOpen, setIsNewProjectModalOpen] = useState<boolean>(false);
@@ -111,6 +126,8 @@ export default function DashboardPage() {
 
       if (savedProjectId) {
         setActiveProjectId(savedProjectId);
+      } else {
+        setIsDraftChat(true);
       }
 
       // If user is completely new (no initialized marker), pop up the project setup modal initially!
@@ -131,25 +148,65 @@ export default function DashboardPage() {
   );
   const runs = (rawRuns || []) as unknown as RunItem[];
 
-  // Active Project resolution
+  // Chats whose runs exist but that were never saved as a project (e.g. work started
+  // with "New chat" before projects were created automatically). Listed in the sidebar
+  // so that work can always be reopened; the next prompt there saves it as a project.
+  const unsavedChats = useMemo(() => {
+    const projectSessions = new Set(localProjects.map((p) => p.sessionId));
+    const bySession = new Map<string, any[]>();
+    runs.forEach((r: any) => {
+      if (!r.sessionId || projectSessions.has(r.sessionId)) return;
+      bySession.set(r.sessionId, [...(bySession.get(r.sessionId) || []), r]);
+    });
+    return Array.from(bySession.entries()).map(([sid, sRuns]) => {
+      const first = sRuns[sRuns.length - 1]; // runs arrive newest first
+      return {
+        name: projectNameFromPrompt(first.taskDescription || "", first.repoUrl || ""),
+        repoPath: first.repoUrl || "",
+        sessionId: sid,
+        targetType: first.targetType,
+        createdAt: first.createdAt,
+        updatedAt: sRuns[0].createdAt,
+        unsaved: true,
+      } as ProjectItem;
+    });
+  }, [runs, localProjects]);
+
+  // Active Project resolution: the project (or unsaved chat) that owns the current session.
   const activeProject = useMemo(() => {
-    return (
-      localProjects.find(
-        (p) => (p._id && p._id === activeProjectId) || p.sessionId === sessionId
-      ) || null
-    );
-  }, [localProjects, activeProjectId, sessionId]);
+    const bySession = [...localProjects, ...unsavedChats].find((p) => p.sessionId === sessionId);
+    if (bySession) return bySession;
+    if (isDraftChat) return null;
+    return localProjects.find((p) => p._id && p._id === activeProjectId) || null;
+  }, [localProjects, unsavedChats, activeProjectId, sessionId, isDraftChat]);
+
+  // Reopening a saved project shows that project's own chat session, not whatever random
+  // session this tab started with (that mismatch hid finished work and showed stale runs).
+  useEffect(() => {
+    if (isDraftChat || !activeProjectId || rawRuns === undefined) return;
+    const proj = localProjects.find((p) => p._id === activeProjectId);
+    if (!proj || proj.sessionId === sessionId) return;
+    if (runs.some((r: any) => r.sessionId === sessionId)) {
+      // This tab already holds its own chat: keep showing it.
+      setIsDraftChat(true);
+      return;
+    }
+    setSessionId(proj.sessionId);
+    try {
+      sessionStorage.setItem("crewline_session_id", proj.sessionId);
+    } catch {}
+  }, [localProjects, activeProjectId, isDraftChat, rawRuns, sessionId]);
 
   // Combined projects list with live turn counts from runs
   const projectsWithCounts = useMemo(() => {
-    return localProjects.map((p) => {
+    return [...localProjects, ...unsavedChats].map((p) => {
       const pRuns = runs.filter((r: any) => r.sessionId === p.sessionId);
       return {
         ...p,
         turnCount: pRuns.length,
       };
     });
-  }, [localProjects, runs]);
+  }, [localProjects, unsavedChats, runs]);
 
   // Filter runs belonging strictly to the current workspace session
   const sessionRuns = useMemo(() => {
@@ -226,6 +283,7 @@ export default function DashboardPage() {
       try {
         localStorage.setItem(cacheKey, JSON.stringify(updated));
       } catch {}
+      setIsDraftChat(false);
       setActiveProjectId(projId as string);
       setSessionId(newSession);
       setActiveRepo(repoPath);
@@ -251,6 +309,7 @@ export default function DashboardPage() {
       const updated = [newProjItem, ...localProjects];
       setLocalProjects(updated);
       localStorage.setItem(cacheKey, JSON.stringify(updated));
+      setIsDraftChat(false);
       setActiveProjectId(fallbackId);
       setSessionId(newSession);
       setActiveRepo(repoPath);
@@ -264,7 +323,9 @@ export default function DashboardPage() {
 
   // Project Selection Handler
   const handleSelectProject = (project: ProjectItem) => {
-    setActiveProjectId(project._id || project.sessionId);
+    // An unsaved chat has no project id: keep its session as a draft until the next prompt saves it.
+    setIsDraftChat(!project._id);
+    setActiveProjectId(project._id || null);
     setSessionId(project.sessionId);
     setActiveRepo(project.repoPath);
     setSelectedRunId(null);
@@ -274,7 +335,53 @@ export default function DashboardPage() {
 
     try {
       if (project._id) localStorage.setItem("crewline_active_project_id", project._id);
+      else localStorage.removeItem("crewline_active_project_id");
       sessionStorage.setItem("crewline_session_id", project.sessionId);
+    } catch {}
+  };
+
+  // A chat that is not yet a project becomes one when its first prompt is sent, so the
+  // work always shows up in the sidebar and reopens with its own runs.
+  const ensureProjectForSession = async (promptText: string) => {
+    if (localProjects.some((p) => p.sessionId === sessionId)) return;
+    const now = new Date().toISOString();
+    const targetType = (activeProject?.targetType || "software") as "software" | "esp32";
+    const name = activeProject?.name || projectNameFromPrompt(promptText, activeRepo);
+    let projId: string;
+    try {
+      projId = (await createProjectMutation({
+        name,
+        repoPath: activeRepo.trim(),
+        sessionId,
+        targetType,
+        description: promptText.slice(0, 120),
+        userId: user ? (user._id as Id<"users">) : undefined,
+      })) as string;
+    } catch {
+      projId = `proj-${Math.random().toString(36).substring(2, 9)}`; // Convex offline: keep it locally
+    }
+    const item: ProjectItem = {
+      _id: projId,
+      name,
+      repoPath: activeRepo.trim(),
+      sessionId,
+      targetType,
+      description: promptText.slice(0, 120),
+      createdAt: now,
+      updatedAt: now,
+      turnCount: 0,
+    };
+    setLocalProjects((prev) => {
+      const updated = [item, ...prev.filter((p) => p.sessionId !== sessionId)];
+      try {
+        localStorage.setItem(cacheKey, JSON.stringify(updated));
+      } catch {}
+      return updated;
+    });
+    setIsDraftChat(false);
+    setActiveProjectId(projId);
+    try {
+      localStorage.setItem("crewline_active_project_id", projId);
     } catch {}
   };
 
@@ -313,6 +420,8 @@ export default function DashboardPage() {
     const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || "http://127.0.0.1:8000";
 
     try {
+      await ensureProjectForSession(promptText);
+
       // Touch project in Convex to update timestamp and description
       try {
         await touchProjectMutation({
@@ -382,12 +491,15 @@ export default function DashboardPage() {
     }
   };
 
-  // Start a fresh new session
+  // Start a new chat. It becomes its own project when the first prompt is sent.
   const handleNewSession = () => {
     const newSess = `sess-${Math.random().toString(36).substring(2, 9)}`;
     try {
       sessionStorage.setItem("crewline_session_id", newSess);
+      localStorage.removeItem("crewline_active_project_id");
     } catch {}
+    setIsDraftChat(true);
+    setActiveProjectId(null);
     setSessionId(newSess);
     setSelectedRunId(null);
     setSelectedNodeId(null);
