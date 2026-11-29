@@ -20,6 +20,11 @@ class TaskRequest(BaseModel):
     background: bool = Field(default=True, description="Whether to execute the task asynchronously in the background")
     session_id: Optional[str] = Field(default=None, description="Workspace session ID to maintain continuous context across multiple turns")
     user_id: Optional[str] = Field(default=None, description="Convex User ID for user-scoped ownership")
+    require_approval: bool = Field(default=False, description="Pause for human review before any generated change is applied and tested")
+
+
+class ReviseRequest(BaseModel):
+    feedback: str = Field(..., min_length=3, max_length=4000, description="What the reviewer wants changed in the proposed patch")
 
 
 class StopTaskRequest(BaseModel):
@@ -50,3 +55,11 @@ class TaskResponse(BaseModel):
     error_message: Optional[str] = None
     subagents: Optional[List[Dict[str, Any]]] = None
     task_streams: Optional[List[Dict[str, Any]]] = None
+    # 'BLOCKED' status = rejected by the input guardrail before any agent ran
+    guardrail: Optional[Dict[str, Any]] = None
+    require_approval: bool = False
+    revision_count: int = 0
+    feedback_history: List[Dict[str, Any]] = Field(default_factory=list)
+    research: Optional[Dict[str, Any]] = None
+    usage: Optional[Dict[str, Any]] = None
+    report: Optional[str] = None  # markdown run report
