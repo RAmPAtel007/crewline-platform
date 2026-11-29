@@ -10,6 +10,7 @@ from app.agents.reviewer import reviewer_node
 from app.agents.approval import approval_node
 from app.agents.tester import tester_node
 from app.agents.guardrail import guardrail_node, route_after_guardrail
+from app.agents.researcher import research_node
 from app.tools.git_tools import rollback_repo
 from app.tools.llm_usage import budget_exhausted
 from app.db.convex_client import convex_service
@@ -125,6 +126,7 @@ def build_crewline_graph(entry: str = "guardrail") -> StateGraph:
     # Register Nodes
     workflow.add_node("guardrail", guardrail_node)
     workflow.add_node("planner", planner_node)
+    workflow.add_node("researcher", lambda s: research_node(s))
     workflow.add_node("coder", subagent_dispatcher_node)
     workflow.add_node("reviewer", reviewer_node)
     workflow.add_node("approval", approval_node)
@@ -140,8 +142,9 @@ def build_crewline_graph(entry: str = "guardrail") -> StateGraph:
         {"allowed": "planner", "blocked": END},
     )
 
-    # Sequential edges with dynamic routing
-    workflow.add_edge("planner", "coder")
+    # Planner -> MCP research (no-op without usable MCP servers) -> coder
+    workflow.add_edge("planner", "researcher")
+    workflow.add_edge("researcher", "coder")
 
     # Conditional routing after coder (skip reviewer on content/workspace archetypes)
     workflow.add_conditional_edges(
