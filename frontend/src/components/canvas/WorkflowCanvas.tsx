@@ -798,20 +798,36 @@ export function WorkflowCanvas({
 
         if (shouldShowApproval) {
           const isDone = Boolean(approvalStep) && !isWaitingApproval;
+          const revision = approvalStep?.details?.revision || feedbackSteps.length || 0;
+          const isReview = approvalStep?.details?.risk_level === "REVIEW";
           const approvalNode: CanvasNodeData = {
             id: `run_${r._id}_approval`,
             type: "approval",
-            title: "HITL Risk Gate",
-            subtitle: isWaitingApproval ? "User Action Required" : "Risk Evaluator Pass",
+            title: isReview ? "Human Review" : "HITL Risk Gate",
+            subtitle: isWaitingApproval
+              ? revision
+                ? `Revision ${revision} ready for review`
+                : "User Action Required"
+              : feedbackSteps.length
+              ? `${feedbackSteps.length} change request${feedbackSteps.length === 1 ? "" : "s"} handled`
+              : "Risk Evaluator Pass",
             status: isWaitingApproval ? "waiting_approval" : "completed",
             iconName: isWaitingApproval ? "ShieldAlert" : "ShieldCheck",
             colorScheme: isWaitingApproval ? "amber" : "slate",
             runId: r._id,
             turnNumber,
             rawStep: approvalStep,
-            details: approvalStep?.details,
+            details: {
+              ...(approvalStep?.details || {}),
+              feedback_rounds: feedbackSteps.map((s) => s.details),
+            },
             metrics: {
-              riskReason: isWaitingApproval ? "Approval required before file changes" : undefined,
+              riskReason: isWaitingApproval
+                ? isReview
+                  ? "Approve, or request changes"
+                  : "Approval required before file changes"
+                : undefined,
+              revision: revision || undefined,
             },
             position: { x: turnCenterX, y: currentY },
           };
