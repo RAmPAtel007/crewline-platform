@@ -572,10 +572,14 @@ def run_task_pipeline(
     request: TaskRequest,
     initial_state: CrewlineState,
     start_time: str,
+    entry: str = "guardrail",
 ) -> TaskResponse:
-    """Executes the LangGraph Coder -> Tester loop and updates task state."""
+    """Executes the LangGraph pipeline and updates task state.
+
+    entry="coder" re-runs from the coder with saved state (a HITL revision).
+    """
     with tracker.track(task_id, initial_state.get("convex_run_id")):
-        return _run_task_pipeline(task_id, request, initial_state, start_time)
+        return _run_task_pipeline(task_id, request, initial_state, start_time, entry)
 
 
 def _run_task_pipeline(
@@ -1110,6 +1114,76 @@ def resume_task_after_approval(
     )
 
 
+def request_task_revision(task_id: str, feedback: str) -> TaskResponse:
+    """Human-in-the-loop "request changes": discard the proposed patch and rerun the
+    coder with the reviewer's feedback. The revised change pauses for review again."""
+    task_id = _resolve_task_id(task_id)
+    task_resp = TASKS_DB[task_id]
+    if task_resp.status != "WAITING_APPROVAL":
+        raise RuntimeError(f"Only a task waiting for review can be revised (this one is {task_resp.status}).")
+    state = STATES_DB.get(task_id)
+    if not state:
+        raise RuntimeError("The agent state for this task was not found, so it can't be revised. Reject it and start a new turn.")
+
+    feedback = (feedback or "").strip()
+    revision = int(state.get("revision_count") or 0) + 1
+    if revision > settings.MAX_REVISIONS:
+        raise RuntimeError(f"This task already had {settings.MAX_REVISIONS} revision(s). Approve or reject the change.")
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    history = list(state.get("feedback_history") or []) + [{"round": revision, "feedback": feedback, "at": now_iso}]
+
+    # The coder starts again from the baseline commit, not on top of the rejected patch.
+    rollback_repo(task_resp.repo_path, state.get("initial_commit"))
+    state.update({
+        "human_feedback": feedback,
+        "feedback_history": history,
+        "revision_count": revision,
+        "require_approval": True,   # the reviewer sees the revised change before it is applied
+        "status": "RUNNING",
+        "attempts": 0,
+        "current_diff": "",
+        "patch_error": None,
+        "test_passed": False,
+        "test_output": "",
+        "history": [],
+        "approval_required": False,
+        "approval_reason": None,
+        "error_message": None,
+    })
+    STATES_DB[task_id] = state
+
+    task_resp.status = "PENDING"
+    task_resp.revision_count = revision
+    task_resp.feedback_history = history
+    task_resp.approval_required = False
+    task_resp.approval_reason = None
+    task_resp.error_message = None
+    task_resp.completed_at = None
+    TASKS_DB.save(task_id)
+
+    convex_run_id = task_resp.convex_run_id
+    if convex_run_id:
+        convex_service.resolve_approval(run_id=convex_run_id, status="REJECTED")
+        convex_service.update_run_status(run_id=convex_run_id, status="PENDING", error_message="")
+        convex_service.add_step(
+            run_id=convex_run_id,
+            step_number=len(state.get("steps") or []) + 1,
+            node_name="human_feedback",
+            status="completed",
+            details={
+                "round": revision,
+                "feedback": feedback,
+                "message": f"Reviewer requested changes (round {revision} of {settings.MAX_REVISIONS}).",
+            },
+            timestamp=now_iso,
+        )
+
+    _enqueue_job("revise_task", task_resp, {"start_time": task_resp.created_at})
+    logger.info(f"Task {task_id}: revision {revision} queued with reviewer feedback.")
+    return task_resp
+
+
 def revert_workspace_to_turn(
     repo_path: str,
     session_id: str,
@@ -1323,3 +1397,29 @@ def _job_resume_approval(job: Dict[str, Any], payload: Dict[str, Any]) -> None:
         payload["task_desc"],
         payload.get("chosen_branch"),
     )
+
+
+@register_handler("revise_task")
+def _job_revise_task(job: Dict[str, Any], payload: Dict[str, Any]) -> None:
+    """Rerun the coder (and the review/test steps after it) with reviewer feedback."""
+    task_id = job["task_id"]
+    task = TASKS_DB.get(task_id)
+    state = STATES_DB.get(task_id)
+    if task is None or not state:
+        logger.warning(f"Revision job for {task_id} has no saved task/state; skipping.")
+        return
+    if is_task_cancelled(task_id, task.convex_run_id):
+        logger.info(f"Skipping revision for {task_id}: it was stopped.")
+        return
+    _prepare_retry(job, state.get("initial_commit"), task.repo_path)
+    _mark_job_started(task_id)
+    request = TaskRequest(
+        repo_path_or_url=task.repo_path,
+        task_description=task.task_description,
+        target_type=task.target_type,
+        max_attempts=task.max_attempts,
+        model_name=state.get("model_name"),
+        session_id=task.session_id,
+        require_approval=True,
+    )
+    run_task_pipeline(task_id, request, state, payload.get("start_time") or task.created_at, entry="coder")
