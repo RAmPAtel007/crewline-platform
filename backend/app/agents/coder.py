@@ -37,12 +37,22 @@ CRITICAL INSTRUCTIONS:
    @@ -0,0 +1,N @@
    +Every single line of the new file MUST start with a '+' sign.
 6. When asked to write a text file, essay, or documentation, write the FULL requested content line-by-line with leading '+'. Never leave new files empty or incomplete!
+6b. MINIMAL FOOTPRINT: create or modify ONLY the files the request needs. Do not add extra files
+    (READMEs, configs, package.json, servers, data fetchers, images, tests, folders) unless the user
+    asked for them or the change cannot work without them. "Add an HTML page" means one HTML file.
 7. Pay strict attention to indentation, accurate line matching, and syntax.
 """
 
 
-def coder_node(state: CrewlineState) -> CrewlineState:
-    """Coder agent node that generates and applies code patches."""
+def coder_node(state: CrewlineState, subtask: str = None, allow_reset: bool = True) -> CrewlineState:
+    """Coder agent node that generates and applies code patches.
+
+    subtask: when a sub-agent calls the coder, its own goal from the supervisor's
+             plan, so the patch covers only that part of the work.
+    allow_reset: reset the repo to the baseline before applying a retry patch. The
+             dispatcher passes False for every sub-agent after the first in a round,
+             so later sub-agents don't wipe what earlier ones just wrote.
+    """
     repo_path = state["repo_path"]
     task_desc = state["task_description"]
     attempts = state.get("attempts", 0) + 1
@@ -84,6 +94,11 @@ def coder_node(state: CrewlineState) -> CrewlineState:
         prompt_sections.append(hist_text)
 
     prompt_sections.append(f"CURRENT TASK DESCRIPTION:\n{task_desc}\n")
+    if subtask and subtask.strip() and subtask.strip() != task_desc.strip():
+        prompt_sections.append(
+            "YOUR PART OF THE PLAN (another specialist handles the rest; produce only this part, "
+            f"and only the files it needs):\n{subtask.strip()}\n"
+        )
 
     if codebase_ctx:
         if codebase_ctx.get("ascii_tree"):
@@ -281,7 +296,7 @@ def coder_node(state: CrewlineState) -> CrewlineState:
                 patch_error = None
             else:
                 # Reset uncommitted changes from prior failed attempts before applying fresh patch
-                if attempts > 1:
+                if attempts > 1 and allow_reset:
                     rollback_repo(repo_path, state.get("initial_commit"))
                 success, err = apply_unified_diff(repo_path, diff_patch)
                 if success:
