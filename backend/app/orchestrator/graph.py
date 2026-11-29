@@ -11,7 +11,9 @@ from app.agents.approval import approval_node
 from app.agents.tester import tester_node
 from app.agents.guardrail import guardrail_node, route_after_guardrail
 from app.tools.git_tools import rollback_repo
+from app.tools.llm_usage import budget_exhausted
 from app.db.convex_client import convex_service
+from app.config import settings
 
 logger = logging.getLogger("crewline.graph")
 
@@ -27,7 +29,13 @@ def rollback_node(state: CrewlineState) -> CrewlineState:
 
     success, msg = rollback_repo(repo_path, commit_sha)
     state["status"] = "ROLLED_BACK"
-    state["error_message"] = f"Failed to solve task within {state.get('max_attempts')} attempts. Changes were rolled back."
+    if budget_exhausted(state.get("task_id")):
+        state["error_message"] = (
+            f"LLM call budget used up ({settings.MAX_LLM_CALLS_PER_TASK} calls) before the tests passed. "
+            "Changes were rolled back."
+        )
+    else:
+        state["error_message"] = f"Failed to solve task within {state.get('max_attempts')} attempts. Changes were rolled back."
 
     step_number = len(steps) + 1
     timestamp = datetime.now(timezone.utc).isoformat()
@@ -68,6 +76,10 @@ def route_tester_outcome(state: CrewlineState) -> str:
         state["status"] = "SUCCESS"
         logger.info(f"Task {state['task_id']} passed tests successfully!")
         return "end_success"
+
+    if budget_exhausted(state.get("task_id")):
+        logger.warning(f"Task {state['task_id']} hit its LLM call budget. Transitioning to rollback.")
+        return "trigger_rollback"
 
     if attempts < max_attempts:
         logger.info(f"Task {state['task_id']} test failed. Retrying (Attempt {attempts + 1}/{max_attempts})...")
