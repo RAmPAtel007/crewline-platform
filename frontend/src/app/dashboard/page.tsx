@@ -673,7 +673,6 @@ export default function DashboardPage() {
           onNewSession={handleNewSession}
           onOpenCodebaseExplorer={() => setIsCodebaseExplorerOpen(true)}
           onOpenMcpTools={() => setIsMcpToolsOpen(true)}
-          onStop={handleStopTask}
         />
 
         {/* 2. Main Visual Canvas Area */}

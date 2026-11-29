@@ -37,7 +37,6 @@ interface WorkspaceHeaderProps {
   onNewSession: () => void;
   onOpenCodebaseExplorer: () => void;
   onOpenMcpTools?: () => void;
-  onStop?: () => void;
 }
 
 const STATUS: Record<string, { label: string; short: string; className: string; icon: React.ReactNode }> = {
@@ -140,12 +139,10 @@ export function WorkspaceHeader({
   onNewSession,
   onOpenCodebaseExplorer,
   onOpenMcpTools,
-  onStop,
 }: WorkspaceHeaderProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const status = (activeStatus && STATUS[activeStatus]) || READY;
-  const canStop = !!onStop && (activeStatus === "RUNNING" || activeStatus === "PENDING");
   // The open sidebar takes 288px, so text labels need one breakpoint more room.
   const label = isSidebarOpen ? "hidden 2xl:inline" : "hidden xl:inline";
 
@@ -235,18 +232,6 @@ export function WorkspaceHeader({
             <span className="hidden lg:inline">{status.label}</span>
             <span className="sr-only lg:hidden">{status.short}</span>
           </span>
-
-          {canStop && (
-            <button
-              type="button"
-              onClick={onStop}
-              title="Stop the running task"
-              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-2.5 text-xs font-semibold text-rose-700 transition-colors animate-in fade-in zoom-in-95 duration-300 hover:bg-rose-100"
-            >
-              <Square className="h-3 w-3 fill-current" />
-              <span className="hidden sm:inline">Stop</span>
-            </button>
-          )}
 
           {/* Desktop actions */}
           <div className={isSidebarOpen ? "hidden items-center gap-2 lg:flex" : "hidden items-center gap-2 md:flex"}>
