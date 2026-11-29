@@ -3,6 +3,7 @@ import logging
 from typing import Optional
 from langchain_google_genai import ChatGoogleGenerativeAI
 from app.config import settings
+from app.tools.llm_usage import USAGE_HANDLER
 
 logger = logging.getLogger("crewline.llm")
 
@@ -19,6 +20,7 @@ def get_llm_client(model_name: Optional[str] = None) -> ChatGoogleGenerativeAI:
         model=model,
         google_api_key=api_key,
         temperature=0.1,
+        callbacks=[USAGE_HANDLER],  # per-task call/token metering (app.tools.llm_usage)
     )
 
 
