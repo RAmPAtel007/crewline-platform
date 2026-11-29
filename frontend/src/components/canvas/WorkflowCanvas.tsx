@@ -920,6 +920,8 @@ export function WorkflowCanvas({
               appliedPatch: r.appliedPatch,
               testOutput: r.testOutput,
               errorMessage: r.errorMessage,
+              report: reportStep?.details?.markdown,
+              usage: reportStep?.details?.usage,
             },
             position: { x: turnCenterX, y: currentY },
           };

@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { CanvasNodeData } from "./types";
 import { DiffViewer } from "../DiffViewer";
 import { ApprovalBanner } from "../ApprovalBanner";
+import { NodeInsights } from "./NodeInsights";
 import {
   X,
   FolderTree,
@@ -31,6 +32,7 @@ import {
   AlertCircle,
   PlayCircle,
   ChevronRight,
+  Globe,
 } from "lucide-react";
 
 interface NodeInspectorDrawerProps {
@@ -80,6 +82,8 @@ export function NodeInspectorDrawer({ node, onClose, run }: NodeInspectorDrawerP
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm">
             {node.type === "prompt" && <MessageSquareCode className="w-5 h-5" />}
+            {node.type === "guardrail" && <ShieldCheck className="w-5 h-5" />}
+            {node.type === "research" && <Globe className="w-5 h-5" />}
             {node.type === "indexer" && <FolderTree className="w-5 h-5" />}
             {node.type === "supervisor" && <Brain className="w-5 h-5" />}
             {node.type === "subagent" && <Bot className="w-5 h-5" />}
@@ -194,6 +198,12 @@ export function NodeInspectorDrawer({ node, onClose, run }: NodeInspectorDrawerP
         {/* ======================================================== */}
         {activeTab === "roadmap" && (
           <div className="space-y-4">
+            {/* A paused turn's decision buttons belong on the first tab too */}
+            {node.type === "approval" && run?.status === "WAITING_APPROVAL" && <ApprovalBanner run={run} />}
+
+            {/* Guardrail checks, MCP research, change requests, run report */}
+            <NodeInsights node={node} />
+
             {/* Primary Objective Card */}
             <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
               <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
