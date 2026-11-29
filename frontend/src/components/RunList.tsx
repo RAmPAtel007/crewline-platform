@@ -7,7 +7,7 @@ export interface RunItem {
   taskDescription: string;
   repoUrl: string;
   targetType: "software" | "esp32";
-  status: "PENDING" | "RUNNING" | "SUCCESS" | "FAILED" | "ROLLED_BACK" | "WAITING_APPROVAL";
+  status: "PENDING" | "RUNNING" | "SUCCESS" | "FAILED" | "ROLLED_BACK" | "WAITING_APPROVAL" | "CANCELLED";
   attempts: number;
   maxAttempts: number;
   createdAt: string;
@@ -52,6 +52,21 @@ export function RunList({ runs, selectedRunId, onSelectRun }: RunListProps) {
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-300 animate-pulse">
             <ShieldAlert className="w-3 h-3" />
             Action Req.
+          </span>
+        );
+      // Queued and stopped runs are not failures; they used to fall through to "Failed".
+      case "PENDING":
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-50 text-sky-700 border border-sky-200">
+            <PlayCircle className="w-3 h-3" />
+            Queued
+          </span>
+        );
+      case "CANCELLED":
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
+            <RotateCcw className="w-3 h-3" />
+            Stopped
           </span>
         );
       case "FAILED":
