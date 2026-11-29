@@ -12,6 +12,7 @@ from app.tools.git_tools import get_repo_files, apply_unified_diff, rollback_rep
 from app.tools.approval_evaluator import is_delete_all_request, is_delete_folder_request
 from app.tools.llm import get_llm_client
 from app.agents.coder import coder_node
+from app.agents.prompt_context import extra_prompt_text
 from app.db.convex_client import convex_service
 from app.config import settings
 
@@ -345,6 +346,7 @@ def _execute_writer_specialist(
                 f"Write a comprehensive, articulate, and well-structured essay (at least 350-500 words).\n"
                 f"Format it with clear title, section headings, and cohesive paragraphs suitable for a {filename} file.\n"
                 "Return ONLY the plain text content of the essay, without markdown fences."
+                f"{extra_prompt_text(state)}"
             )
             resp = llm.invoke([
                 SystemMessage(content="You are a professional essayist and author. Output only the final document text."),
@@ -988,6 +990,7 @@ def _execute_frontend_specialist(
                     "3. If the task instructions request a calculator, create a sleek, fully working interactive calculator positioned cleanly right below the gallery cards.\n"
                     "4. Ensure the styling looks modern, sleek, and responsive with dark theme or glassmorphism.\n"
                     "5. Output ONLY the raw HTML code enclosed in a ```html code block."
+                    f"{extra_prompt_text(state)}"
                 )
                 messages = [
                     SystemMessage(content="You are an expert Frontend Specialist. Generate complete HTML pages complying exactly with all user requirements."),

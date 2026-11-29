@@ -12,6 +12,7 @@ from app.tools.approval_evaluator import (
     is_composite_wipe_and_create,
 )
 from app.tools.llm import get_llm_client, extract_diff_from_markdown
+from app.agents.prompt_context import extra_prompt_sections
 from app.db.convex_client import convex_service
 from app.config import settings
 
@@ -94,6 +95,9 @@ def coder_node(state: CrewlineState) -> CrewlineState:
 
     if state.get("plan"):
         prompt_sections.append(f"ARCHITECTURAL BLUEPRINT (PLAN):\n{state['plan']}\n")
+
+    # MCP research brief and human reviewer change requests (HITL revisions)
+    prompt_sections.extend(extra_prompt_sections(state))
 
     if attempts > 1 and history:
         last_feedback = history[-1]
