@@ -503,12 +503,7 @@ export function NodeInspectorDrawer({ node, onClose, run }: NodeInspectorDrawerP
               </div>
             )}
 
-            {/* HITL Risk Gate Approval Banner */}
-            {node.type === "approval" && run && (
-              <div className="space-y-3">
-                <ApprovalBanner run={run} />
-              </div>
-            )}
+            {/* The approval decision lives only on the Roadmap & Plan tab (no duplicate here). */}
 
             {/* If node is idle or has no code changes */}
             {!run?.appliedPatch &&
@@ -516,8 +511,7 @@ export function NodeInspectorDrawer({ node, onClose, run }: NodeInspectorDrawerP
               !node.details?.artifacts?.created_files?.length &&
               !node.details?.artifacts?.preview &&
               !node.details?.identified_targets?.length &&
-              !node.details?.tree_preview &&
-              node.type !== "approval" && (
+              !node.details?.tree_preview && (
                 <div className="p-8 text-center text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-200">
                   <FileCode className="w-8 h-8 text-slate-300 mx-auto mb-2" />
                   <p className="text-xs font-semibold text-slate-600 mb-0.5">
