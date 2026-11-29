@@ -30,10 +30,33 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+/**
+ * Convex wraps errors thrown in functions as
+ * "[CONVEX M(users:loginUser)] [Request ID: …] Server Error Uncaught Error: <message> at handler (…)".
+ * Pages showed that whole string; keep only the human message.
+ */
+function cleanAuthError(err: unknown): Error {
+  const raw = err instanceof Error ? err.message : String(err);
+  const match = raw.match(/Uncaught Error:\s*([\s\S]*?)(?:\s+at\s+\S+\s*\(|\n|$)/);
+  const message = (match ? match[1] : raw.replace(/^\[CONVEX[^\]]*\]\s*(\[Request ID:[^\]]*\]\s*)?/, "")).trim();
+  if (/Could not find public function/i.test(raw)) {
+    return new Error("This sign-in method isn't available on the server yet. Please use email and password.");
+  }
+  return new Error(message || "Something went wrong. Please try again.");
+}
+
+async function withCleanErrors<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    throw cleanAuthError(err);
+  }
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [token, setToken] = useState<string | null>(null);
   const [localUser, setLocalUser] = useState<UserProfile | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isReadingStorage, setIsReadingStorage] = useState<boolean>(true);
 
   // Initialize token from storage
   useEffect(() => {
@@ -49,7 +72,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch (err) {
       console.error("Failed to read auth state:", err);
     } finally {
-      setIsLoading(false);
+      setIsReadingStorage(false);
     }
   }, []);
 
@@ -85,10 +108,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [currentUserQuery, token]);
 
   const activeUser = currentUserQuery !== undefined ? (currentUserQuery as unknown as UserProfile | null) : localUser;
+  // Still loading until storage is read and, if a token exists, the server confirmed it.
+  // (It used to report "loaded" before the session check, so pages acted on a stale cache.)
+  const isLoading = isReadingStorage || (Boolean(token) && currentUserQuery === undefined);
 
   // Login handler
   const login = async (email: string, password: string): Promise<UserProfile> => {
-    const res = await loginMutation({ email, password });
+    const res = await withCleanErrors(() => loginMutation({ email, password }));
     const userProfile = res.user as unknown as UserProfile;
     setToken(res.token);
     setLocalUser(userProfile);
@@ -105,7 +131,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     email: string,
     password: string
   ): Promise<UserProfile> => {
-    const res = await registerMutation({ name, email, password });
+    const res = await withCleanErrors(() => registerMutation({ name, email, password }));
     const userProfile = res.user as unknown as UserProfile;
     setToken(res.token);
     setLocalUser(userProfile);
