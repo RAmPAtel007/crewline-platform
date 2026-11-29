@@ -1,12 +1,20 @@
 "use client";
 
-import React, { useState, useMemo, useEffect, useRef } from "react";
+import React, { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { useMutation } from "convex/react";
 import { api } from "convex/_generated/api";
 import { CanvasNodeData, NodeConnection } from "./types";
 import { WorkflowNode } from "./WorkflowNode";
 import { ConnectorWires } from "./ConnectorWires";
-import { ZoomIn, ZoomOut, Maximize2, Sparkles, FolderCode, GitBranch, MoreVertical, RotateCcw } from "lucide-react";
+import { ZoomIn, ZoomOut, Maximize2, Sparkles, FolderCode, GitBranch, MoreVertical, RotateCcw, LocateFixed } from "lucide-react";
+
+// n8n-style infinite canvas: the viewport never scrolls; a "world" layer holding every
+// node is moved with translate(x, y) scale(zoom).
+const MIN_ZOOM = 0.25;
+const MAX_ZOOM = 2;
+const GRID = 24;
+const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
+type View = { x: number; y: number; zoom: number };
 import { RevertConfirmationModal } from "./RevertConfirmationModal";
 
 interface WorkflowCanvasProps {
@@ -132,8 +140,11 @@ export function WorkflowCanvas({
   activeRepo,
   sessionId,
 }: WorkflowCanvasProps) {
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [view, setView] = useState<View>({ x: 48, y: 24, zoom: 1 });
+  const viewRef = useRef<View>(view);
+  viewRef.current = view;
+  const zoom = view.zoom;
+  const [isPanning, setIsPanning] = useState(false);
   const [openMenuTurnId, setOpenMenuTurnId] = useState<string | null>(null);
   const [revertModalTarget, setRevertModalTarget] = useState<TurnSectionFrame | null>(null);
   const [isReverting, setIsReverting] = useState(false);
@@ -997,29 +1008,186 @@ export function WorkflowCanvas({
     };
   }, [displayRuns, steps, run]);
 
-  // When a run's graph first renders in a viewport narrower than the canvas
-  // (phones, tablets, an open sidebar), scroll so the first node is centred
-  // instead of showing the empty left edge.
-  const centeredRunRef = useRef<string | null>(null);
-  useEffect(() => {
-    const container = containerRef.current;
-    const runId = run?._id ?? null;
-    if (!container || nodes.length === 0 || centeredRunRef.current === runId) return;
-    const firstNode = container.querySelector<HTMLElement>(".animate-node-pop");
-    if (!firstNode || container.scrollWidth <= container.clientWidth) return;
-    const nodeRect = firstNode.getBoundingClientRect();
-    const boxRect = container.getBoundingClientRect();
-    const nodeCenter = nodeRect.left - boxRect.left + container.scrollLeft + nodeRect.width / 2;
-    container.scrollLeft = Math.max(0, nodeCenter - container.clientWidth / 2);
-    centeredRunRef.current = runId;
-  }, [nodes.length, run?._id]);
+  // ---------------------------------------------------------------------------
+  // Pan & zoom (n8n-style): drag the background or middle-drag to pan, wheel or
+  // two-finger scroll to pan, Ctrl/⌘ + wheel or pinch to zoom around the cursor.
+  // ---------------------------------------------------------------------------
+  const userMovedRef = useRef(false); // stop auto-following once the user moves the view
+  const dragRef = useRef<{ pointerId: number; startX: number; startY: number; view: View } | null>(null);
+  const touchesRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchRef = useRef<{ dist: number; view: View; cx: number; cy: number } | null>(null);
 
-  // Zoom handlers
-  const handleZoomIn = () => setZoom((z) => Math.min(1.5, z + 0.1));
-  const handleZoomOut = () => setZoom((z) => Math.max(0.5, z - 0.1));
+  const viewportSize = () => {
+    const el = containerRef.current;
+    return { w: el?.clientWidth || 800, h: el?.clientHeight || 600 };
+  };
+
+  /** Zoom by `factor` keeping the world point under (cx, cy) fixed on screen. */
+  const zoomAt = useCallback((factor: number, cx?: number, cy?: number) => {
+    setView((v) => {
+      const { w, h } = viewportSize();
+      const px = cx ?? w / 2;
+      const py = cy ?? h / 2;
+      const z = clampZoom(v.zoom * factor);
+      const k = z / v.zoom;
+      return { zoom: z, x: px - (px - v.x) * k, y: py - (py - v.y) * k };
+    });
+    userMovedRef.current = true;
+  }, []);
+
+  /** Frame every node in the viewport (never zooming in past 100%). */
+  const fitView = useCallback(() => {
+    const rectList = Object.values(nodeRects);
+    if (rectList.length === 0) return;
+    const minX = Math.min(...rectList.map((r) => r.x)) - 40;
+    const minY = Math.min(...rectList.map((r) => r.y)) - 40;
+    const maxX = Math.max(...rectList.map((r) => r.x + r.width)) + 40;
+    const maxY = Math.max(...rectList.map((r) => r.y + r.height)) + 40;
+    const { w, h } = viewportSize();
+    const z = clampZoom(Math.min(1, w / (maxX - minX), h / (maxY - minY)));
+    setView({ zoom: z, x: (w - (maxX - minX) * z) / 2 - minX * z, y: (h - (maxY - minY) * z) / 2 - minY * z });
+    userMovedRef.current = true;
+  }, [nodeRects]);
+
+  /** Show a turn from its top: its prompt node centred horizontally near the top edge. */
+  const focusRun = useCallback((runId: string | null | undefined, keepZoom = false) => {
+    if (!runId) return;
+    const rect = nodeRects[`run_${runId}_prompt`];
+    if (!rect) return;
+    const { w } = viewportSize();
+    setView((v) => {
+      const z = keepZoom ? v.zoom : w < 520 ? 0.85 : 1;
+      return { zoom: z, x: w / 2 - (rect.x + rect.width / 2) * z, y: 28 - rect.y * z };
+    });
+  }, [nodeRects]);
+
+  // Open each newly selected run framed on its own turn (it used to start on the empty left edge).
+  const focusedRunRef = useRef<string | null>(null);
+  useEffect(() => {
+    const runId = run?._id ?? null;
+    if (!runId || focusedRunRef.current === runId || !nodeRects[`run_${runId}_prompt`]) return;
+    focusedRunRef.current = runId;
+    userMovedRef.current = false;
+    focusRun(runId);
+  }, [run?._id, nodeRects, focusRun]);
+
+  // While a run is live, keep its newest node in view until the user moves the canvas.
+  useEffect(() => {
+    if (!run?._id || userMovedRef.current || !(run.status === "RUNNING" || run.status === "PENDING")) return;
+    const own = nodes.filter((n) => n.runId === run._id);
+    const last = own[own.length - 1];
+    const rect = last && nodeRects[last.id];
+    if (!rect) return;
+    const { h } = viewportSize();
+    setView((v) => {
+      const bottom = (rect.y + rect.height) * v.zoom + v.y;
+      return bottom > h - 40 ? { ...v, y: v.y - (bottom - (h - 60)) } : v;
+    });
+  }, [nodes, nodeRects, run?._id, run?.status]);
+
+  // Wheel needs a non-passive listener so the page itself never scrolls.
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const box = el.getBoundingClientRect();
+      if (e.ctrlKey || e.metaKey) {
+        zoomAt(Math.exp(-e.deltaY * 0.0022), e.clientX - box.left, e.clientY - box.top);
+      } else {
+        const dx = e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX;
+        const dy = e.shiftKey && !e.deltaX ? 0 : e.deltaY;
+        setView((v) => ({ ...v, x: v.x - dx, y: v.y - dy }));
+        userMovedRef.current = true;
+      }
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [zoomAt]);
+
+  const isInteractiveTarget = (target: EventTarget | null) =>
+    target instanceof Element && Boolean(target.closest(".animate-node-pop, button, a, input, textarea, [data-no-pan]"));
+
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === "touch") {
+      touchesRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touchesRef.current.size === 2) {
+        const [a, b] = Array.from(touchesRef.current.values());
+        const box = e.currentTarget.getBoundingClientRect();
+        pinchRef.current = {
+          dist: Math.hypot(a.x - b.x, a.y - b.y) || 1,
+          view: viewRef.current,
+          cx: (a.x + b.x) / 2 - box.left,
+          cy: (a.y + b.y) / 2 - box.top,
+        };
+        dragRef.current = null;
+        return;
+      }
+    }
+    // Pan from empty canvas with the left button, or from anywhere with the middle button.
+    if (e.button === 1 || (e.button === 0 && !isInteractiveTarget(e.target))) {
+      e.preventDefault();
+      dragRef.current = { pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, view: viewRef.current };
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setIsPanning(true);
+    }
+  };
+
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === "touch" && touchesRef.current.has(e.pointerId)) {
+      touchesRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinchRef.current && touchesRef.current.size === 2) {
+        const [a, b] = Array.from(touchesRef.current.values());
+        const p = pinchRef.current;
+        const z = clampZoom(p.view.zoom * (Math.hypot(a.x - b.x, a.y - b.y) / p.dist));
+        const k = z / p.view.zoom;
+        setView({ zoom: z, x: p.cx - (p.cx - p.view.x) * k, y: p.cy - (p.cy - p.view.y) * k });
+        userMovedRef.current = true;
+        return;
+      }
+    }
+    const d = dragRef.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    setView({ ...d.view, x: d.view.x + (e.clientX - d.startX), y: d.view.y + (e.clientY - d.startY) });
+    userMovedRef.current = true;
+  };
+
+  const endPointer = (e: React.PointerEvent<HTMLDivElement>) => {
+    touchesRef.current.delete(e.pointerId);
+    if (touchesRef.current.size < 2) pinchRef.current = null;
+    if (dragRef.current?.pointerId === e.pointerId) {
+      dragRef.current = null;
+      setIsPanning(false);
+    }
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.target !== e.currentTarget) return;
+    const step = 60;
+    const keys: Record<string, () => void> = {
+      "+": () => zoomAt(1.2),
+      "=": () => zoomAt(1.2),
+      "-": () => zoomAt(1 / 1.2),
+      "0": () => setView((v) => ({ ...v, zoom: 1 })),
+      "1": fitView,
+      ArrowLeft: () => setView((v) => ({ ...v, x: v.x + step })),
+      ArrowRight: () => setView((v) => ({ ...v, x: v.x - step })),
+      ArrowUp: () => setView((v) => ({ ...v, y: v.y + step })),
+      ArrowDown: () => setView((v) => ({ ...v, y: v.y - step })),
+    };
+    if (keys[e.key]) {
+      e.preventDefault();
+      keys[e.key]();
+      userMovedRef.current = true;
+    }
+  };
+
+  // Zoom handlers for the floating controls
+  const handleZoomIn = () => zoomAt(1.2);
+  const handleZoomOut = () => zoomAt(1 / 1.2);
   const handleReset = () => {
-    setZoom(1);
-    setPan({ x: 0, y: 0 });
+    const { w, h } = viewportSize();
+    zoomAt(1 / viewRef.current.zoom, w / 2, h / 2);
   };
 
   // Node selection handler with payload
@@ -1084,50 +1252,86 @@ export function WorkflowCanvas({
   return (
     <div
       onClick={() => setOpenMenuTurnId(null)}
-      className="relative w-full h-full n8n-canvas-bg overflow-hidden flex flex-col select-none"
+      className="relative w-full h-full overflow-hidden flex flex-col select-none"
     >
-      {/* Zoom / Canvas Controls (Floating Bottom-Left) */}
-      <div className="absolute bottom-6 left-6 z-20 flex items-center gap-1 p-1 bg-white border border-slate-200/90 rounded-xl shadow-sm">
+      {/* Canvas controls (floating bottom-left) */}
+      <div
+        data-no-pan
+        className="absolute bottom-6 left-6 z-20 flex items-center gap-1 p-1 bg-white border border-slate-200/90 rounded-xl shadow-sm"
+      >
         <button
           onClick={handleZoomOut}
           className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600 transition-colors cursor-pointer"
-          title="Zoom Out"
+          title="Zoom out (−)"
+          aria-label="Zoom out"
         >
           <ZoomOut className="w-4 h-4" />
         </button>
-        <span className="px-2 text-xs font-mono font-medium text-slate-600">
+        <button
+          onClick={handleReset}
+          className="min-w-[48px] rounded-lg px-1.5 py-1 text-xs font-mono font-medium text-slate-600 transition-colors hover:bg-slate-100"
+          title="Reset to 100% (0)"
+        >
           {Math.round(zoom * 100)}%
-        </span>
+        </button>
         <button
           onClick={handleZoomIn}
           className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600 transition-colors cursor-pointer"
-          title="Zoom In"
+          title="Zoom in (+)"
+          aria-label="Zoom in"
         >
           <ZoomIn className="w-4 h-4" />
         </button>
         <div className="w-px h-4 bg-slate-200 mx-0.5" />
         <button
-          onClick={handleReset}
+          onClick={fitView}
           className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600 transition-colors cursor-pointer"
-          title="Reset View"
+          title="Fit everything in view (1)"
+          aria-label="Fit everything in view"
         >
           <Maximize2 className="w-4 h-4" />
         </button>
+        <button
+          onClick={() => {
+            userMovedRef.current = false;
+            focusRun(run?._id, true);
+          }}
+          className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600 transition-colors cursor-pointer"
+          title="Jump to the selected turn"
+          aria-label="Jump to the selected turn"
+        >
+          <LocateFixed className="w-4 h-4" />
+        </button>
+        <span className="hidden pl-1.5 pr-1 text-[10.5px] text-slate-400 lg:inline">
+          Drag to pan · Ctrl + scroll to zoom
+        </span>
       </div>
 
-      {/* Main Graph Area */}
+      {/* Viewport: never scrolls. Dragging, wheel and pinch move the world layer below. */}
       <div
         ref={containerRef}
-        className="flex-1 w-full h-full overflow-auto relative p-12 transition-transform origin-top-left"
+        tabIndex={0}
+        aria-label="Workflow canvas. Drag to pan, Ctrl plus scroll to zoom, arrow keys to move."
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={endPointer}
+        onPointerCancel={endPointer}
+        onKeyDown={onKeyDown}
+        className={`n8n-canvas-bg relative flex-1 w-full h-full overflow-hidden outline-none ${isPanning ? "cursor-grabbing" : "cursor-grab"}`}
         style={{
-          transform: `scale(${zoom}) translate(${pan.x}px, ${pan.y}px)`,
+          touchAction: "none",
+          backgroundSize: `${GRID * zoom}px ${GRID * zoom}px`,
+          backgroundPosition: `${view.x}px ${view.y}px`,
         }}
       >
         <div
-          className="relative mx-auto pb-40"
+          className="absolute left-0 top-0"
           style={{
-            minWidth: `${canvasWidth}px`,
-            minHeight: `${canvasHeight}px`,
+            width: `${canvasWidth}px`,
+            height: `${canvasHeight}px`,
+            transform: `translate(${view.x}px, ${view.y}px) scale(${zoom})`,
+            transformOrigin: "0 0",
+            willChange: "transform",
           }}
         >
           {/* Subtle Turn Section Frames (Rendered ONLY after turn completes, with n8n colors) */}
@@ -1224,6 +1428,7 @@ export function WorkflowCanvas({
           {/* Dedicated Overlay Popover: Rendered strictly AFTER nodes in DOM for instant front-z-index & crisp visuals */}
           {activeMenuFrame && (
             <div
+              data-no-pan
               onClick={(e) => e.stopPropagation()}
               style={{
                 position: "absolute",
