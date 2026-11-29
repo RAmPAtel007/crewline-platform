@@ -458,6 +458,39 @@ export function WorkflowCanvas({
         lastNodeInTurn = supervisorNode.id;
         currentY += 140;
 
+        // Sub-agents fan out from the research node when research ran, else the supervisor.
+        let fanOutFromId = supervisorNode.id;
+
+        // -----------------------------------------------------------
+        // NODE 3b: MCP Research Agent (ONLY spawns if research ran)
+        // -----------------------------------------------------------
+        if (researchStep) {
+          const toolCalls = researchStep.details?.tool_calls?.length ?? 0;
+          const researchFailed = researchStep.status === "failed";
+          const researchNode: CanvasNodeData = {
+            id: `run_${r._id}_research`,
+            type: "research",
+            title: "Research Agent",
+            subtitle: researchFailed ? "MCP research failed, continued without it" : "External docs via MCP tools",
+            status: researchFailed ? "failed" : "completed",
+            iconName: "Globe",
+            colorScheme: "cyan",
+            runId: r._id,
+            turnNumber,
+            rawStep: researchStep,
+            details: researchStep.details,
+            metrics: { toolCalls },
+            position: { x: turnCenterX, y: currentY },
+          };
+          nodeList.push(researchNode);
+          rects[researchNode.id] = { x: turnCenterX, y: currentY, width: NODE_WIDTH, height: NODE_HEIGHT };
+          connList.push({ fromId: supervisorNode.id, toId: researchNode.id, isActive: false, isCompleted: true });
+          fanOutFromId = researchNode.id;
+          activeParentNodeIds = [researchNode.id];
+          lastNodeInTurn = researchNode.id;
+          currentY += 140;
+        }
+
         // -----------------------------------------------------------
         // SUB-AGENTS & HIERARCHICAL MULTI-DEPTH TASK STREAMS
         // -----------------------------------------------------------
@@ -540,10 +573,10 @@ export function WorkflowCanvas({
               subagentNodeIds.push(saNode.id);
 
               // Connect from parent:
-              // Root of stream connects to Lead Supervisor
+              // Root of stream connects to Lead Supervisor (or the research node after it)
               if (nodeIdx === 0) {
                 connList.push({
-                  fromId: supervisorNode.id,
+                  fromId: fanOutFromId,
                   toId: saNode.id,
                   isActive: saStatus === "running",
                   isCompleted: saStatus === "completed",
@@ -654,9 +687,9 @@ export function WorkflowCanvas({
             rects[saNode.id] = { x: posX, y: currentY, width: NODE_WIDTH, height: NODE_HEIGHT };
             subagentNodeIds.push(saNode.id);
 
-            // Connect supervisor to EVERY branched subagent (Lead Supervisor fan-out)
+            // Connect supervisor (or research node) to EVERY branched subagent (fan-out)
             connList.push({
-              fromId: supervisorNode.id,
+              fromId: fanOutFromId,
               toId: saNode.id,
               isActive: saStatus === "running",
               isCompleted: saStatus === "completed",
