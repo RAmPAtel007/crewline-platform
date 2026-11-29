@@ -29,6 +29,8 @@ export function ApprovalBanner({ run }: ApprovalBannerProps) {
   const errorLower = (run.errorMessage || "").toLowerCase();
   const descLower = (run.taskDescription || "").toLowerCase();
 
+  // Review mode / revision pauses (not a risk finding)
+  const isReviewPause = errorLower.startsWith("review requested") || /^revision \d+ is ready/.test(errorLower);
   const isPushApproval = errorLower.includes("push") || descLower.includes("push");
   const isDeleteApproval =
     errorLower.includes("delete") ||
@@ -161,10 +163,12 @@ export function ApprovalBanner({ run }: ApprovalBannerProps) {
                     : "Destructive File Deletion Request"
                   : isPushApproval
                   ? "Remote Repository Push Confirmation"
+                  : isReviewPause
+                  ? "Review Before Applying"
                   : "Human-in-the-Loop Review Required"}
               </span>
               <span className={`px-2 py-0.5 rounded-md text-[10px] font-mono font-bold border ${colorConfig.badge}`}>
-                {isDeleteApproval ? "Confirm Deletion" : isPushApproval ? "Push Gate" : "High Risk"}
+                {isDeleteApproval ? "Confirm Deletion" : isPushApproval ? "Push Gate" : isReviewPause ? "Review" : "High Risk"}
               </span>
             </div>
 
