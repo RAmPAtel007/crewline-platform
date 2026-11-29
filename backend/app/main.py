@@ -8,7 +8,9 @@ from app.api.routes_tasks import router as tasks_router
 from app.api.routes_benchmarks import router as benchmarks_router
 from app.api.routes_git import router as git_router
 from app.api.routes_codebase import router as codebase_router
+from app.api.routes_mcp import router as mcp_router
 from app.db.convex_client import convex_service
+from app.tools.mcp_client import get_mcp_registry
 from app.orchestrator.store import get_store
 from app.orchestrator.worker import get_worker_pool
 
@@ -54,6 +56,7 @@ app.include_router(tasks_router)
 app.include_router(benchmarks_router)
 app.include_router(git_router)
 app.include_router(codebase_router)
+app.include_router(mcp_router)
 
 
 @app.get("/health", tags=["System"])
