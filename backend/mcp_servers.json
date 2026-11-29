@@ -1,0 +1,34 @@
+{
+  "_comment": "MCP servers the research agent may use. ${VAR} is read from the environment or backend/.env; a server with a missing variable is skipped. Set \"enabled\": false to turn a server off, or \"research\": false to list it without offering its tools to the research agent.",
+  "servers": {
+    "crewline": {
+      "description": "Crewline's own read-only code intelligence: file tree, code search, symbols, file reads, diff security scan.",
+      "transport": "stdio",
+      "command": "${PYTHON}",
+      "args": ["-m", "app.mcp_server"],
+      "cwd": "${BACKEND_DIR}",
+      "allowed_tools": [
+        "crewline_file_tree",
+        "crewline_search_code",
+        "crewline_find_symbols",
+        "crewline_read_file",
+        "crewline_scan_diff"
+      ],
+      "research": false,
+      "enabled": true
+    },
+    "tavily": {
+      "description": "Web search for library docs and error messages. Needs TAVILY_API_KEY (free tier at tavily.com).",
+      "transport": "streamable_http",
+      "url": "https://mcp.tavily.com/mcp/?tavilyApiKey=${TAVILY_API_KEY}",
+      "enabled": true
+    },
+    "fetch": {
+      "description": "Fetch a web page as markdown. Needs uv installed (uvx).",
+      "transport": "stdio",
+      "command": "uvx",
+      "args": ["mcp-server-fetch"],
+      "enabled": false
+    }
+  }
+}
